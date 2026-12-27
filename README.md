@@ -2,7 +2,11 @@
 
 Mac 變慢時，看得出 CPU 被誰用掉：哪個 App，或哪個 Claude Code session。記憶體快被某個程式用完時，先暫停它，再問你要怎麼辦。
 
-> **狀態：0.1.0，尚未發布。** 在 macOS 27.4、18 核、128 GB 的 Mac 上測過。其他版本與較小的 Mac 沒有測過。
+**[下載 0.1.0](https://github.com/MacHelpdesk/mac-resource-monitor/releases/download/v0.1.0/MacResourceMonitor-0.1.0.zip)**　·　[所有版本](https://github.com/MacHelpdesk/mac-resource-monitor/releases)
+
+需要 Apple 晶片的 Mac。解壓縮後拖進「應用程式」再打開；要每次登入時啟動，在視窗下方勾選。
+
+> **第一版。** 在 macOS 27.4、18 核、128 GB 的 Mac 上測過。其他版本與較小的 Mac 沒有測過。
 
 ## 它顯示什麼
 
@@ -31,7 +35,7 @@ CPU 的部分只顯示，不停止任何程式。
 | | |
 |---|---|
 | 已實測 | App 自己平均用一個核心的 0.54%、記憶體 21 MB；分組與總量一致；真的會暴增的程式被暫停後不再增加（以 8 GB 的門檻模擬）；兩顆按鈕；重新開啟後會再問一次暫停中的程式 |
-| 未驗證 | 真的把整台 Mac 的記憶體用到只剩 10%；通知上的按鈕；Intel 的 Mac；macOS 15 到 26 |
+| 未驗證 | 真的把整台 Mac 的記憶體用到只剩 10%；通知上的按鈕；macOS 15 到 26（程式允許安裝，但沒有試過） |
 
 ## 建置
 
