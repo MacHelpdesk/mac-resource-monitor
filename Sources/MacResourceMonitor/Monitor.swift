@@ -16,13 +16,16 @@ final class Monitor {
     private(set) var warning: String?
     /// These are being ended: another answer would come too late.
     private(set) var ending: Set<Paused.ID> = []
+    /// The menu bar has no room for the icon.
+    private(set) var iconIsMissing = false
     var guards: Bool = UserDefaults.standard.object(forKey: "guards") as? Bool ?? true {
         didSet { UserDefaults.standard.set(guards, forKey: "guards") }
     }
     private(set) var startsAtLogin = SMAppService.mainApp.status == .enabled
 
-    /// Shows the window, as a program was paused.
+    /// Shows the window, as there is something to decide or to know.
     @ObservationIgnored var asks: () -> Void = {}
+    @ObservationIgnored private var icon = IconPlace()
     @ObservationIgnored private let sampler = Sampler()
     @ObservationIgnored private let watch = MemoryWatch()
     @ObservationIgnored private let notices = Notices()
@@ -54,6 +57,7 @@ final class Monitor {
                 let part = await monitor.sampler.busyPart()
                 let percent = part.map { Int(($0 * 100).rounded()) }
                 if percent != monitor.percent { monitor.percent = percent }
+                monitor.lookForIcon()
             },
             every(60, tolerance: 5) { monitor in
                 guard let minute = await monitor.sampler.readMinute() else { return }
@@ -102,6 +106,26 @@ final class Monitor {
         detail = nil
         problem = nil
         warning = nil
+    }
+
+    /// Not while the screen is locked or asleep.
+    private static var screenIsSeen: Bool {
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        return !NSScreen.screens.isEmpty && CGDisplayIsAsleep(CGMainDisplayID()) == 0 && session?["CGSSessionScreenIsLocked"] as? Bool != true
+    }
+
+    private func lookForIcon() {
+        // `isVisible` of a status item only says that the app wants it. Without a place, its window is on no screen.
+        let windows = NSApp.windows.filter { $0.className == "NSStatusBarWindow" }
+        let placed = windows.isEmpty || !Self.screenIsSeen ? nil : windows.contains { $0.screen != nil }
+        let key = "toldOfIcon", told = UserDefaults.standard.bool(forKey: key)
+        let tells = icon.see(placed: placed, told: told)
+        if icon.isMissing != iconIsMissing { iconIsMissing = icon.isMissing }
+        if icon.isPlaced, told { UserDefaults.standard.set(false, forKey: key) }
+        if tells {
+            UserDefaults.standard.set(true, forKey: key)
+            asks()
+        }
     }
 
     func setStartsAtLogin(_ on: Bool) {
