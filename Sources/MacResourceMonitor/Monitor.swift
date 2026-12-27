@@ -1,0 +1,160 @@
+import AppKit
+import Observation
+import ResourceMonitorCore
+import ServiceManagement
+
+/// The state that the menu bar and the window show.
+@MainActor @Observable
+final class Monitor {
+    private(set) var percent: Int?
+    private(set) var detail: Detail?
+    private(set) var minutes: [Minute] = []
+    private(set) var paused: [Paused] = []
+    /// What went wrong last, in words for the user.
+    private(set) var problem: String?
+    /// What was told, for those who do not get notifications.
+    private(set) var warning: String?
+    /// These are being ended: another answer would come too late.
+    private(set) var ending: Set<Paused.ID> = []
+    var guards: Bool = UserDefaults.standard.object(forKey: "guards") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(guards, forKey: "guards") }
+    }
+    private(set) var startsAtLogin = SMAppService.mainApp.status == .enabled
+
+    /// Shows the window, as a program was paused.
+    @ObservationIgnored var asks: () -> Void = {}
+    @ObservationIgnored private let sampler = Sampler()
+    @ObservationIgnored private let watch = MemoryWatch()
+    @ObservationIgnored private let notices = Notices()
+    @ObservationIgnored private var history: History
+    @ObservationIgnored private var tasks: [Task<Void, Never>] = []
+    @ObservationIgnored private var window: Task<Void, Never>?
+    /// The window of the menu bar and the other one can be open together.
+    @ObservationIgnored private var viewers = 0
+    @ObservationIgnored private let pausedFile: URL
+
+    init(folder: URL = .homeDirectory.appending(path: ".config/mac-resource-monitor")) {
+        history = History(folder.appending(path: "history.jsonl"), now: Date())
+        pausedFile = folder.appending(path: "paused.json")
+        minutes = history.minutes
+        // Those that ran on or ended while this app was not there need no decision.
+        let stopped = Set(Machine.programs().filter(\.stopped).map { "\($0.id) \($0.started)" })
+        paused = Paused.load(pausedFile).filter { stopped.contains("\($0.id) \($0.started)") }
+        notices.answer = { [weak self] id, started, run in
+            guard let self, let one = paused.first(where: { $0.id == id && $0.started == started }) else { return }
+            if run { resume(one) } else { end(one) }
+        }
+        notices.end = { [weak self] id, started in self?.end(id, started: started) }
+        start()
+    }
+
+    private func start() {
+        tasks = [
+            every(5, tolerance: 1) { monitor in
+                let part = await monitor.sampler.busyPart()
+                let percent = part.map { Int(($0 * 100).rounded()) }
+                if percent != monitor.percent { monitor.percent = percent }
+            },
+            every(60, tolerance: 5) { monitor in
+                guard let minute = await monitor.sampler.readMinute() else { return }
+                do { try monitor.history.add(minute) } catch { monitor.problem = "用量紀錄寫不進去：\(error.localizedDescription)" }
+                monitor.minutes = monitor.history.minutes
+            },
+            every(1, tolerance: 0.1) { monitor in
+                guard monitor.guards else { return }
+                for one in await monitor.watch.watchMemory() { monitor.take(one) }
+            },
+        ]
+    }
+
+    private func every(_ seconds: Double, tolerance: Double, _ work: @escaping @MainActor (Monitor) async -> Void) -> Task<Void, Never> {
+        Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                await work(self)
+                try? await Task.sleep(for: .seconds(seconds), tolerance: .seconds(tolerance))
+            }
+        }
+    }
+
+    // MARK: The window
+
+    func opened() {
+        viewers += 1
+        guard viewers == 1 else { return }
+        window = Task { [weak self, sampler] in
+            await sampler.startDetail()
+            // A short first step, so that the numbers of now come soon.
+            var pause = 0.7
+            while !Task.isCancelled {
+                if let detail = await sampler.readDetail(), !Task.isCancelled { self?.detail = detail }
+                try? await Task.sleep(for: .seconds(pause))
+                pause = 2
+            }
+        }
+    }
+
+    func closed() {
+        viewers -= 1
+        guard viewers == 0 else { return }
+        window?.cancel()
+        window = nil
+        detail = nil
+        problem = nil
+        warning = nil
+    }
+
+    func setStartsAtLogin(_ on: Bool) {
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        } catch {
+            problem = "登入時啟動的設定沒有改成：\(error.localizedDescription)"
+        }
+        startsAtLogin = SMAppService.mainApp.status == .enabled
+    }
+
+    // MARK: Paused programs
+
+    private func take(_ judged: MemoryWatch.Judged) {
+        let program = judged.verdict.program
+        if judged.paused {
+            let one = Paused(program, origin: judged.origin, time: Date())
+            paused.append(one)
+            savePaused()
+            asks()
+            notices.tell(of: one)
+        } else {
+            warning = notices.tell(judged)
+        }
+    }
+
+    func resume(_ one: Paused) {
+        guard !ending.contains(one.id) else { return }
+        Task {
+            await watch.allow(one.id, started: one.started)
+            if Signals.resume(one.id, started: one.started) || !Machine.same(one.id, started: one.started) { remove(one) } else { problem = "「\(one.name)」沒有繼續執行。" }
+        }
+    }
+
+    func end(_ one: Paused) {
+        guard ending.insert(one.id).inserted else { return }
+        Task {
+            if await Signals.end(one.id, started: one.started) { remove(one) } else { problem = "「\(one.name)」沒有結束。" }
+            ending.remove(one.id)
+        }
+    }
+
+    private func end(_ id: Int32, started: UInt64) {
+        Task { if await !Signals.end(id, started: started) { problem = "程序 \(id) 沒有結束。" } }
+    }
+
+    private func remove(_ one: Paused) {
+        paused.removeAll { $0 == one }
+        notices.withdraw(one)
+        savePaused()
+    }
+
+    private func savePaused() {
+        do { try Paused.save(paused, to: pausedFile) } catch { problem = "暫停清單寫不進去：\(error.localizedDescription)" }
+    }
+}
