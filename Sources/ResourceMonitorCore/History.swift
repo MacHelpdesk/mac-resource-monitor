@@ -24,6 +24,19 @@ public struct Minute: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+/// The minutes without the time that has no record, as when the Mac slept or this app did not run.
+public func stretches(_ minutes: [Minute]) -> [[Minute]] {
+    minutes.reduce(into: []) { all, one in
+        if let last = all.last?.last, one.time.timeIntervalSince(last.time) <= 150 { all[all.count - 1].append(one) } else { all.append([one]) }
+    }
+}
+
+/// The minute at that time, or nil when there is no record of it.
+public func recorded(near time: Date, in minutes: [Minute]) -> Minute? {
+    minutes.min { abs($0.time.timeIntervalSince(time)) < abs($1.time.timeIntervalSince(time)) }
+        .flatMap { abs($0.time.timeIntervalSince(time)) <= 45 ? $0 : nil }
+}
+
 /// The minutes of the last hours, in a file that only the user can read: the names of folders are private. One line each,
 /// so that a Mac that stops in the middle loses at most one.
 public struct History: Sendable {

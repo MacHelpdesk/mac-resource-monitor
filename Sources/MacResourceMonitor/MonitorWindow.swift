@@ -10,6 +10,7 @@ struct MonitorWindow: View {
             TotalsView(percent: monitor.percent, memory: monitor.detail?.memory)
             if let problem = monitor.problem { Label(problem, systemImage: "xmark.octagon").font(.callout).foregroundStyle(.red) }
             if !monitor.paused.isEmpty { PausedSection(monitor: monitor) }
+            if monitor.iconIsMissing { IconSection() }
             if let warning = monitor.warning { Label(warning, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange) }
             if let detail = monitor.detail {
                 UsageSection(usages: detail.usages)
@@ -66,6 +67,21 @@ private struct PausedSection: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.orange.opacity(0.12), in: .rect(cornerRadius: 8))
+    }
+}
+
+private struct IconSection: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label("選單列放不下這個 App 的圖示", systemImage: "menubar.arrow.up.rectangle").font(.headline)
+            Text("macOS 只放得下一部分圖示，新的 App 排在最後。結束幾個用不到的選單列 App，圖示就有位置。出現後按住 ⌘ 往右拖，比較不會再被擠掉。")
+            Text("App 照常運作。再開一次 App，就會看到這個視窗。").foregroundStyle(.secondary)
+        }
+        .font(.callout)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary, in: .rect(cornerRadius: 8))
     }
 }
 
@@ -171,8 +187,23 @@ private struct HistorySection: View {
                 Text("每分鐘記一次，幾分鐘後這裡會有圖。").font(.callout).foregroundStyle(.secondary)
             } else {
                 Chart {
-                    ForEach(minutes) { AreaMark(x: .value("時間", $0.time), y: .value("核", $0.cores)).foregroundStyle(.tint.opacity(0.5)) }
+                    // Each stretch is an area of its own: a line across the time without a record would look measured.
+                    ForEach(stretches(minutes), id: \.first?.time) { stretch in
+                        // An area needs two points, and a record is of the minute before it.
+                        if stretch.count == 1 {
+                            AreaMark(x: .value("時間", stretch[0].time.addingTimeInterval(-60)), y: .value("核", stretch[0].cores), series: .value("段", stretch[0].time), stacking: .unstacked)
+                                .foregroundStyle(.tint.opacity(0.5))
+                        }
+                        ForEach(stretch) {
+                            AreaMark(x: .value("時間", $0.time), y: .value("核", $0.cores), series: .value("段", stretch[0].time), stacking: .unstacked)
+                                .foregroundStyle(.tint.opacity(0.5))
+                        }
+                    }
                     if let chosen { RuleMark(x: .value("時間", chosen.time)).foregroundStyle(.secondary) }
+                }
+                .chartXAxis {
+                    // On its own the axis names the day after midnight, which leaves no room for the time.
+                    AxisMarks(format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute())
                 }
                 .chartYScale(domain: 0...Double(Machine.cores))
                 .chartXSelection(value: $time)
@@ -185,24 +216,24 @@ private struct HistorySection: View {
                     }
                 }
                 .frame(height: 80)
-                ChosenMinute(minute: chosen ?? minutes[minutes.count - 1])
+                ChosenMinute(minute: time == nil ? minutes[minutes.count - 1] : chosen)
             }
         }
     }
 
     private var chosen: Minute? {
-        guard let time else { return nil }
-        return minutes.min { abs($0.time.timeIntervalSince(time)) < abs($1.time.timeIntervalSince(time)) }
+        time.flatMap { recorded(near: $0, in: minutes) }
     }
 }
 
 private struct ChosenMinute: View {
-    let minute: Minute
+    /// None: there is no record of that time.
+    let minute: Minute?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("\(minute.time.formatted(date: .omitted, time: .shortened))　\(Words.cores(minute.cores)) 核，記憶體 \(Words.size(minute.held))").bold()
-            Text(minute.top.prefix(3).map { "\($0.name) \(Words.cores($0.cores))" }.joined(separator: "、")).lineLimit(2, reservesSpace: true).foregroundStyle(.secondary)
+            Text(minute.map { "\($0.time.formatted(date: .omitted, time: .shortened))　\(Words.cores($0.cores)) 核，記憶體 \(Words.size($0.held))" } ?? "這段時間沒有紀錄").bold()
+            Text((minute?.top ?? []).prefix(3).map { "\($0.name) \(Words.cores($0.cores))" }.joined(separator: "、")).lineLimit(2, reservesSpace: true).foregroundStyle(.secondary)
         }
         .font(.callout)
         .monospacedDigit()

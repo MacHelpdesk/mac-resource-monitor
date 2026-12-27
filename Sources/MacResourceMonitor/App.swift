@@ -31,7 +31,7 @@ struct MonitorApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            MonitorWindow(monitor: delegate.monitor)
+            MonitorWindow(monitor: delegate.monitor).background(WindowFitter())
         } label: {
             MenuBarLabel(monitor: delegate.monitor)
         }
@@ -77,9 +77,42 @@ private struct MenuBarLabel: View {
 
     var body: some View {
         if monitor.paused.isEmpty {
-            Text(monitor.percent.map { "\($0)%" } ?? "CPU").monospacedDigit().accessibilityLabel("CPU 用量 \(monitor.percent ?? 0)%")
+            Label(monitor.percent.map { "\($0)%" } ?? "CPU", systemImage: "cpu").labelStyle(.titleAndIcon).monospacedDigit().accessibilityLabel("CPU 用量 \(monitor.percent ?? 0)%")
         } else {
             Label("已暫停 \(monitor.paused.count)", systemImage: "exclamationmark.triangle.fill").labelStyle(.titleAndIcon)
+        }
+    }
+}
+
+/// Gives the menu bar's window the height of what it shows. On its own the window grows but does not shrink, and centers
+/// what is left: a list that is folded would leave a gap below the menu bar.
+private struct WindowFitter: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { Fitter() }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    /// As large as what it is the background of.
+    private final class Fitter: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            NotificationCenter.default.removeObserver(self)
+            // What changed while the window was closed counts when it opens.
+            if let window { NotificationCenter.default.addObserver(self, selector: #selector(fit), name: NSWindow.didChangeOcclusionStateNotification, object: window) }
+        }
+
+        override func setFrameSize(_ size: NSSize) {
+            super.setFrameSize(size)
+            // Not while SwiftUI is still laying out.
+            Task { [weak self] in self?.fit() }
+        }
+
+        @objc private func fit() {
+            guard let window, window.isVisible, bounds.height > 0 else { return }
+            let old = window.frame
+            var new = window.frameRect(forContentRect: NSRect(origin: .zero, size: bounds.size))
+            guard abs(new.height - old.height) >= 1 else { return }
+            new.origin = NSPoint(x: old.minX, y: old.maxY - new.height)
+            new.size.width = old.width
+            window.setFrame(new, display: true)
         }
     }
 }

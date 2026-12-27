@@ -205,7 +205,49 @@ private let gigabyte = 1_073_741_824.0
     }
 }
 
+@Suite struct IconTests {
+    /// At which looks it tells, and whether it is missing after the last one.
+    private func looks(_ placed: [Bool?], told: Bool = false) -> (tells: [Int], isMissing: Bool) {
+        var icon = IconPlace()
+        let tells = placed.indices.filter { icon.see(placed: placed[$0], told: told) }
+        return (tells, icon.isMissing)
+    }
+    private let few = [Bool?](repeating: false, count: IconPlace.enough - 1), many = [Bool?](repeating: false, count: 30)
+
+    @Test func `An icon without a place is told once, and not at once`() {
+        #expect(looks(few) == ([], false))
+        #expect(looks(many) == ([IconPlace.enough - 1], true))
+    }
+
+    @Test func `What was told at an earlier start is only shown`() {
+        #expect(looks(many, told: true) == ([], true))
+    }
+
+    @Test func `A place for a moment, as at the start, is not a place yet`() {
+        var icon = IconPlace(), placed = [Bool]()
+        for one in [true, false, true, true, nil] {
+            _ = icon.see(placed: one, told: true)
+            placed.append(icon.isPlaced)
+        }
+        #expect(placed == [false, false, false, true, false])
+    }
+
+    @Test func `An icon that comes back is not missing, and a locked screen says nothing`() {
+        #expect(looks(many + [true]).isMissing == false)
+        #expect(looks(few + [nil] + few) == ([], false))
+        #expect(looks(many + [nil]).isMissing)
+    }
+}
+
 @Suite struct HistoryTests {
+    @Test func `Time without a record parts the minutes`() {
+        let times = [0.0, 60, 125, 3600, 3660].map { Minute(time: Date(timeIntervalSince1970: $0), cores: 1, held: 0, usages: []) }
+        #expect(stretches(times).map(\.count) == [3, 2])
+        #expect(stretches([]).isEmpty)
+        #expect(recorded(near: times[0].time.addingTimeInterval(80), in: times) == times[1])
+        #expect(recorded(near: times[0].time.addingTimeInterval(1800), in: times) == nil)
+    }
+
     private let folder = FileManager.default.temporaryDirectory.appending(path: "monitor-\(UUID().uuidString)")
     private func minute(_ time: Double) -> Minute {
         Minute(time: Date(timeIntervalSinceReferenceDate: time * 60), cores: 3, held: 5, usages: [
