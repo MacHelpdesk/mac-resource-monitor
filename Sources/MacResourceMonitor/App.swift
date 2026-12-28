@@ -95,7 +95,7 @@ private final class Delegate: NSObject, NSApplicationDelegate {
     }
 }
 
-let defaultMenuBarSpace = 4
+let defaultMenuBarSpace = 3
 
 private struct MenuBarLabel: View {
     let monitor: Monitor
@@ -105,7 +105,7 @@ private struct MenuBarLabel: View {
 
     var body: some View {
         if monitor.paused.isEmpty {
-            Image(nsImage: .menuBar(processor: monitor.percent, graphics: monitor.graphicsPercent, memory: monitor.memory, style: memoryStyle, memoryFirst: memoryFirst, space: Double(space)))
+            Image(nsImage: .menuBar(processor: monitor.percent, graphics: monitor.graphicsPercent, memory: monitor.memory, style: memoryStyle, memoryFirst: memoryFirst, space: Double(space) + 1))
                 .accessibilityLabel("CPU 用量 \(monitor.percent.map { "\($0)%" } ?? "不明")，GPU 用量 \(monitor.graphicsPercent.map { "\($0)%" } ?? "不明")，RAM \(monitor.memory.map(memoryStyle.text) ?? "不明")")
         } else {
             Label("已暫停 \(monitor.questions.count)", systemImage: "exclamationmark.triangle.fill").labelStyle(.titleAndIcon)
@@ -146,8 +146,9 @@ private extension NSImage {
     }
 }
 
-/// Has the same width at all times, so that nothing moves when a number gets a digit more or less. That is the width of
-/// two digits: room for the seldom 100% would be a gap most of the time. What is wider is drawn with narrower digits.
+/// Has the same width at all times, so that nothing moves when a number gets a digit more or less, and it is filled at all
+/// times, so that no gap is seen. That is the width of two digits: a single one gets a pale zero before it, and what is
+/// wider is drawn with narrower digits.
 private struct MenuBarColumn {
     let letter: String
     let value: String?
@@ -158,7 +159,8 @@ private struct MenuBarColumn {
     var height: Double { text(usual).size().height }
 
     var fitted: NSAttributedString {
-        let value = value ?? "–", width = width
+        guard let value else { return text("–") }
+        let width = width
         let all = [text(value), text(value, .condensed), text(value, .compressed), text(value, .compressed, size: 11), text(value, .compressed, size: 10)]
         return all.first { $0.size().width <= width } ?? all[all.count - 1]
     }
@@ -166,6 +168,9 @@ private struct MenuBarColumn {
     private func text(_ value: String, _ digits: NSFont.Width = .standard, size: Double = 12) -> NSAttributedString {
         let font = digits == .standard ? NSFont.monospacedDigitSystemFont(ofSize: size, weight: .medium) : NSFont.systemFont(ofSize: size, weight: .medium, width: digits)
         let text = NSMutableAttributedString(string: letter, attributes: [.font: NSFont.systemFont(ofSize: 14, weight: .heavy), .foregroundColor: color, .kern: 2])
+        if value.first?.isNumber == true, value.count < usual.count {
+            text.append(NSAttributedString(string: "0", attributes: [.font: font, .foregroundColor: color.withAlphaComponent(0.35)]))
+        }
         text.append(NSAttributedString(string: value, attributes: [.font: font, .foregroundColor: color]))
         return text
     }
