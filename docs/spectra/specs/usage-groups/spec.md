@@ -12,23 +12,23 @@ A program shows an app or a session of Claude Code when its own path, or the pat
 
 A program comes with macOS when its file is in `/System/` but not in `/System/Applications/`, or in `/usr/libexec/`, `/usr/sbin/`, `/sbin/` or `/Library/Apple/`. The commands in `/usr/bin/` and `/bin/` are run by the user and are not meant.
 
-The program that another one, its helper, works for is the one in the list with the number that macOS names, unless that one started later than the helper: then it has only taken the number over, and the helper works for nobody. When the start of one of the two cannot be read, the answer of macOS is used. A helper whose start cannot be read adds only itself to the number of programs, as its use cannot be read either.
+The program that another one, its helper, works for is the one in the list with the number that macOS names, unless that one started later than the helper: then it has only taken the number over, and the helper works for nobody. When the start of one of the two cannot be read, the answer of macOS is used.
 
 A program that shows neither an app nor a session, and that comes with macOS or whose use cannot be read, SHALL count to the app or the session that the program it works for shows.
 
-For whom a program works SHALL be read in the same pass as its path and its use, and SHALL NOT be asked again when the groups are made.
+The number that macOS names for a program SHALL be read in the same pass as its path and its use. macOS SHALL NOT be asked again when the groups are made.
 
 #### Scenario: the list is read
 
 - **WHEN** the list of programs is read
-- **THEN** each program in it carries the program it works for, or nothing when macOS does not say
+- **THEN** each program in it carries the number that macOS names for it, or nothing when macOS does not say
 
 ##### Example: an answer and no answer
 
-| macOS says that a program works for | The program in the list carries |
+| macOS names for a program | The program is in the list and carries |
 | --- | --- |
-| the program 7 | the program 7 |
-| nobody | nothing |
+| the number 7 | the number 7 |
+| nothing | nothing |
 
 #### Scenario: launchd started the helper
 
