@@ -38,7 +38,8 @@ actor Sampler {
         }
         return Detail(usages: Self.usages(before, (programs, counters, now)),
                       // Without the list of `launchd` its services would look like leftovers.
-                      leftovers: servers?.jobs.map { leftovers(programs, jobs: $0) } ?? [], twice: servers?.findings ?? [], memory: memory)
+                      leftovers: servers?.jobs.map { leftovers(programs, jobs: $0) } ?? [], twice: (servers?.findings ?? []).map { $0.measured(programs, before: before.programs, seconds: now.timeIntervalSince(before.time)) },
+                      memory: memory)
     }
 
     func readMinute() -> Minute? {

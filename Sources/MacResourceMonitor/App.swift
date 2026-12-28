@@ -14,15 +14,15 @@ enum Main {
         let before = Machine.programs(), start = Date()
         Thread.sleep(forTimeInterval: 2)
         guard let second = Machine.counters(), let memory = Machine.memory() else { return print("讀不到這台 Mac 的用量。") }
-        let programs = Machine.programs(), ticks = second.ticks(since: first), busy = ticks.busy / max(ticks.busy + ticks.idle, 1) * Double(Machine.cores)
+        let programs = Machine.programs(), seconds = Date().timeIntervalSince(start), ticks = second.ticks(since: first), busy = ticks.busy / max(ticks.busy + ticks.idle, 1) * Double(Machine.cores)
         print("CPU \(Words.cores(busy)) / \(Machine.cores) 核　記憶體 \(Words.size(memory.held)) / \(Words.size(memory.total))")
-        for group in usages(before, programs, seconds: Date().timeIntervalSince(start), busy: busy, folder: Machine.folder) where group.cores >= 0.05 || group.kind == .claudeCode {
+        for group in usages(before, programs, seconds: seconds, busy: busy, folder: Machine.folder) where group.cores >= 0.05 || group.kind == .claudeCode {
             print("\(Words.cores(group.cores)) 核\t\(Words.size(group.memory))\t\(group.name)")
             for part in group.parts { print("  \(Words.cores(part.cores)) 核\t\(Words.size(part.memory))\t\(part.name)") }
         }
         guard let jobs = Machine.jobs() else { return print("問不到 launchd 的名單，沒有找殘留的程式。") }
         for one in leftovers(programs, jobs: jobs) { print("可能殘留：\(one.name)（\(one.id)），跑了 \(Words.time(one.age))，CPU 時間 \(Words.time(one.used))") }
-        for one in Residents(programs, arguments: Machine.arguments).findings { print("重複或沒有 session：\(one.name)，\(one.ids.count) 份，\(Words.size(one.memory))") }
+        for one in Residents(programs, arguments: Machine.arguments).findings.map({ $0.measured(programs, before: before, seconds: seconds) }) { print("重複或沒有 session：\(one.name)，\(one.ids.count) 份，CPU \(Words.smallCores(one.cores))，\(Words.size(one.memory))") }
     }
 }
 

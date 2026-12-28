@@ -167,8 +167,8 @@ private struct TwiceSection: View {
                 .help("同一個 session 以相同的參數開了兩份以上，通常是設定了兩次；或是 session 結束後留下來的。")
             ForEach(findings.prefix(5), id: \.key) { one in
                 switch one.kind {
-                case .twice(let sessions): Text("\(one.name)　\(sessions) 個 session 裡共 \(one.ids.count) 份，\(Words.size(one.memory))").font(.callout)
-                case .left: Text("\(one.name)　\(one.ids.count) 份沒有 session，\(Words.size(one.memory))").font(.callout)
+                case .twice(let sessions): Text("\(one.name)　\(sessions) 個 session 裡共 \(one.ids.count) 份，CPU \(Words.smallCores(one.cores))，\(Words.size(one.memory))").font(.callout)
+                case .left: Text("\(one.name)　\(one.ids.count) 份沒有 session，CPU \(Words.smallCores(one.cores))，\(Words.size(one.memory))").font(.callout)
                 }
             }
             if findings.count > 5 { Text("還有 \(findings.count - 5) 個").font(.callout).foregroundStyle(.secondary) }

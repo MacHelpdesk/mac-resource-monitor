@@ -7,6 +7,8 @@ enum Words {
         return megabytes < 1000 ? "\(Int(megabytes.rounded())) MB" : (megabytes / 1024).formatted(.number.precision(.fractionLength(1))) + " GB"
     }
     static func cores(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(1))) }
+    /// What works a little is not told as nothing.
+    static func smallCores(_ value: Double) -> String { value > 0 && value < 0.05 ? "不到 0.1 核" : "\(cores(value)) 核" }
     static func time(_ seconds: Double) -> String {
         let minutes = Int(seconds / 60)
         if minutes < 60 { return "\(minutes) 分鐘" }

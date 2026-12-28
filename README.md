@@ -2,7 +2,7 @@
 
 Mac 變慢時，看得出 CPU 被誰用掉：哪個 App，或哪個 Claude Code session。記憶體快被某個程式用完時，先暫停它，再問你要怎麼辦。
 
-**[下載 0.2.0](https://github.com/MacHelpdesk/mac-resource-monitor/releases/download/v0.2.0/MacResourceMonitor-0.2.0.zip)**　·　[所有版本](https://github.com/MacHelpdesk/mac-resource-monitor/releases)
+**[下載 0.2.1](https://github.com/MacHelpdesk/mac-resource-monitor/releases/download/v0.2.1/MacResourceMonitor-0.2.1.zip)**　·　[所有版本](https://github.com/MacHelpdesk/mac-resource-monitor/releases)
 
 需要 Apple 晶片的 Mac。解壓縮後拖進「應用程式」再打開；要每次登入時啟動，在視窗下方勾選。
 
@@ -14,7 +14,7 @@ Mac 變慢時，看得出 CPU 被誰用掉：哪個 App，或哪個 Claude Code 
 
 - **誰在用**：依 App 分組，Claude Code 再依 session 的資料夾分開。
 - **可能殘留**：開它的程式已經不在、自己還在用 CPU 的。
-- **開了不只一份**：同一個 session 裡重複的常駐程式，通常是設定了兩次。
+- **開了不只一份**：同一個 session 裡重複的常駐程式，通常是設定了兩次，以及它們合計用了多少 CPU 與記憶體。
 - **最近 6 小時**：游標移到圖上，看那時是誰在用。Mac 睡眠或 App 沒開的時段是空白。
 
 ### 選單列上看不到圖示

@@ -80,6 +80,16 @@ private let gigabyte = 1_073_741_824.0
         #expect(found.findings.map(\.kind) == [.twice(sessions: 1)])
         #expect(found.findings.map(\.memory) == [10])
         #expect(Residents([session, servers[0]]) { _ in ["/opt/bin/CheServer"] }.findings.isEmpty)
+
+        // What they use is measured anew each time, with what they started.
+        var later = servers
+        for index in later.indices { later[index].used = 1; later[index].memory = 7 }
+        var helper = servers[0]
+        (helper.id, helper.parent, helper.used, helper.memory) = (99, servers[0].id, 3, 1)
+        var helperLater = helper
+        helperLater.used = 5
+        let measured = found.findings[0].measured([session] + later + [helperLater], before: [session] + servers + [helper], seconds: 2)
+        #expect(measured.cores == 2 && measured.memory == 15 && measured.ids == found.findings[0].ids)
         // Two others whose files are gone too.
         #expect(Residents([session] + servers) { ["/opt/bin/Server\($0)"] }.findings.isEmpty)
     }
