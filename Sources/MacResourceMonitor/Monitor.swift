@@ -14,13 +14,9 @@ final class Monitor {
     private(set) var detail: Detail?
     private(set) var minutes: [Minute] = [] {
         // Here and not in the view, which is drawn anew with each move of the pointer.
-        didSet {
-            memoryLines = smoothLines(minutes, of: \.held)
-            graphicsLines = smoothLines(minutes, of: \.graphics)
-        }
+        didSet { memoryLines = smoothLines(minutes, of: \.held) }
     }
     private(set) var memoryLines: [[LinePoint]] = []
-    private(set) var graphicsLines: [[LinePoint]] = []
     private(set) var paused: [Paused] = []
     var questions: [Question] { ResourceMonitorCore.questions(paused) }
     /// What went wrong last, in words for the user.

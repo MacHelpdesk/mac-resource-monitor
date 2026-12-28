@@ -12,7 +12,7 @@ Mac 變慢時，看得出 CPU 與 RAM 被誰用掉：哪個 App，或哪個 Clau
 
 選單列平常是「C 44%　G 12%　R 36.4」：C 是 CPU、G 是 GPU，都是佔整台 Mac 的比例；R 是 RAM 還剩幾 GB，越小越吃緊。在「設定…」裡可以改成顯示用了幾 GB 或百分比，也可以選 CPU 與 RAM 誰在左邊。點開之後：
 
-- **最近 6 小時**：藍色色塊是 CPU（刻度是核），橘色折線是 RAM（刻度是 GB），綠色折線是 GPU（到頂就是滿載）。游標移到圖上，看那時是誰在用。Mac 睡眠或 App 沒開的時段是空白。
+- **最近 6 小時**：藍線是 CPU，綠線是 GPU，刻度是百分比；後面的淡橘色是 RAM，刻度是 GB。到頂就是滿載或用完。游標移到圖上，看那時是誰在用。Mac 睡眠或 App 沒開的時段是空白。
 - **誰在用**：依 App 分組，Claude Code 再依 session 的資料夾分開。CPU、GPU 與 RAM 各有一條長條，都是佔整台 Mac 的比例。
 - **排序**：平常是綜合排序，CPU、GPU 或 RAM 其中一種用得多，就排在前面。點其中一個欄位的名稱，就只照那一種排，再點一次回到綜合。
 - **可能殘留**：開它的程式已經不在、自己還在用 CPU 的。
@@ -60,4 +60,4 @@ scripts/build-app.sh          # 產生 .build/MacResourceMonitor.app
 
 判斷的條件與理由寫在 [`docs/design.md`](docs/design.md)。用量紀錄只留在你的 Mac：`~/.config/mac-resource-monitor/`。這個 repo 只放工具。
 
-RAM 折線的平滑使用 [StatSwiftNonparametricRegression](https://github.com/StatSwift/StatSwiftNonparametricRegression)（MIT 授權）。
+圖上 RAM 的平滑使用 [StatSwiftNonparametricRegression](https://github.com/StatSwift/StatSwiftNonparametricRegression)（MIT 授權）。

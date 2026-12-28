@@ -13,7 +13,7 @@ struct MonitorWindow: View {
             if !monitor.paused.isEmpty { PausedSection(monitor: monitor) }
             if monitor.iconIsMissing { IconSection() }
             if let warning = monitor.warning { Label(warning, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange) }
-            HistorySection(minutes: monitor.minutes, memoryLines: monitor.memoryLines, graphicsLines: monitor.graphicsLines)
+            HistorySection(minutes: monitor.minutes, memoryLines: monitor.memoryLines)
             if let detail = monitor.detail {
                 UsageSection(usages: detail.usages, memory: detail.memory.total)
                 if !detail.leftovers.isEmpty { LeftoverSection(leftovers: detail.leftovers) }
@@ -316,8 +316,7 @@ private struct TwiceSection: View {
 private struct HistorySection: View {
     let minutes: [Minute]
     let memoryLines: [[LinePoint]]
-    let graphicsLines: [[LinePoint]]
-    private static let processorOpacity = 0.5
+    private static let memoryOpacity = 0.22
     @State private var time: Date?
     @AppStorage(.memoryFirst) private var memoryFirst = false
 
@@ -327,7 +326,7 @@ private struct HistorySection: View {
                 Text("最近 6 小時").font(.headline)
                 Spacer()
                 if minutes.count > 1 {
-                    InOrder { HistoryKey(name: "CPU（核）", color: .processor, opacity: Self.processorOpacity, height: 8) } graphics: { HistoryKey(name: "GPU", color: .graphics, height: 2) } memory: { HistoryKey(name: "RAM（GB）", color: .memory, height: 2) }
+                    InOrder { HistoryKey(name: "CPU", color: .processor, height: 2) } graphics: { HistoryKey(name: "GPU", color: .graphics, height: 2) } memory: { HistoryKey(name: "RAM（GB）", color: .memory, opacity: Self.memoryOpacity, height: 8) }
                 }
             }
             if minutes.count < 2 {
@@ -336,24 +335,20 @@ private struct HistorySection: View {
                 // All are drawn as parts of the whole Mac. So each axis goes from nothing to all there is, and they can be compared.
                 let cores = Double(Machine.cores), memory = Double(ProcessInfo.processInfo.physicalMemory)
                 Chart {
-                    // Each stretch is a mark of its own: a line across the time without a record would look measured.
-                    ForEach(stretches(minutes), id: \.first?.time) { stretch in
-                        ForEach(points(stretch)) {
-                            AreaMark(x: .value("時間", $0.time), y: .value("CPU", $0.cores / cores), series: .value("段", stretch[0].time), stacking: .unstacked)
-                                .foregroundStyle(Color.processor.opacity(Self.processorOpacity))
-                        }
-                    }
-                    ForEach(graphicsLines, id: \.first?.time) { line in
-                        ForEach(line) {
-                            LineMark(x: .value("時間", $0.time), y: .value("GPU", min(max($0.value, 0), 1)), series: .value("段", "GPU \(line[0].time)"))
-                                .foregroundStyle(Color.graphics).lineStyle(StrokeStyle(lineWidth: 2, lineJoin: .round))
-                        }
-                    }
+                    // The memory is a level: all is well as long as it stays below the top. So it is behind and pale, and
+                    // the two that come and go are lines, drawn as they were measured.
                     ForEach(memoryLines, id: \.first?.time) { line in
                         ForEach(line) {
-                            LineMark(x: .value("時間", $0.time), y: .value("RAM", $0.value / memory), series: .value("段", "RAM \(line[0].time)"))
-                                .foregroundStyle(Color.memory).lineStyle(StrokeStyle(lineWidth: 2, lineJoin: .round))
+                            AreaMark(x: .value("時間", $0.time), y: .value("RAM", $0.value / memory), series: .value("段", "RAM \(line[0].time)"), stacking: .unstacked)
+                                .foregroundStyle(Color.memory.opacity(Self.memoryOpacity))
                         }
+                    }
+                    // Each stretch is a mark of its own: a line across the time without a record would look measured.
+                    ForEach(stretches(minutes.filter { $0.graphics != nil }), id: \.first?.time) { stretch in
+                        ForEach(points(stretch)) { line("GPU", $0.time, $0.graphics ?? 0, in: stretch, color: .graphics) }
+                    }
+                    ForEach(stretches(minutes), id: \.first?.time) { stretch in
+                        ForEach(points(stretch)) { line("CPU", $0.time, $0.cores / cores, in: stretch, color: .processor) }
                     }
                     if let chosen { RuleMark(x: .value("時間", chosen.time)).foregroundStyle(.secondary) }
                 }
@@ -372,7 +367,7 @@ private struct HistorySection: View {
                 .chartYAxis {
                     AxisMarks(position: memoryFirst ? .trailing : .leading, values: [0, 0.5, 1]) { mark in
                         AxisGridLine()
-                        AxisValueLabel { Text((mark.as(Double.self) ?? 0) * cores, format: .number) }
+                        AxisValueLabel { Text(Words.percent(mark.as(Double.self) ?? 0)) }
                     }
                     AxisMarks(position: memoryFirst ? .leading : .trailing, values: [0, 0.5, 1]) { mark in
                         AxisValueLabel { Text((mark.as(Double.self) ?? 0) * memory / 1_073_741_824, format: .number.precision(.fractionLength(0...1))) }
@@ -391,6 +386,11 @@ private struct HistorySection: View {
                 ChosenMinute(minute: time == nil ? minutes[minutes.count - 1] : chosen)
             }
         }
+    }
+
+    private func line(_ name: String, _ time: Date, _ part: Double, in stretch: [Minute], color: Color) -> some ChartContent {
+        LineMark(x: .value("時間", time), y: .value(name, part), series: .value("段", "\(name) \(stretch[0].time)"))
+            .foregroundStyle(color).lineStyle(StrokeStyle(lineWidth: 1.5, lineJoin: .round))
     }
 
     /// A line needs two points, and a record is of the minute before it.
@@ -435,7 +435,7 @@ private struct ChosenMinute: View {
     }
 
     private func uses(_ minute: Minute) -> String {
-        let all = ["CPU \(Words.cores(minute.cores)) 核", minute.graphics.map { "GPU \(Words.percent($0))" }, "RAM 用了 \(Words.size(minute.held))"].compactMap(\.self)
+        let all = ["CPU \(Words.percent(minute.cores / Double(Machine.cores)))（\(Words.cores(minute.cores)) 核）", minute.graphics.map { "GPU \(Words.percent($0))" }, "RAM 用了 \(Words.size(minute.held))"].compactMap(\.self)
         return (memoryFirst ? all.reversed() : all).joined(separator: "，")
     }
 }
