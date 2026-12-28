@@ -33,8 +33,8 @@ struct HistorySection: View {
                         // The memory is a level: all is well as long as it stays below the top. So it is behind and pale,
                         // and the two that come and go are lines.
                         Curve(lines: memoryLines, all: memory, span: span, isArea: true).fill(Color.memory.opacity(Self.memoryOpacity))
-                        Curve(lines: graphicsLines, span: span).stroke(Color.graphics, style: StrokeStyle(lineWidth: 1, lineJoin: .round))
-                        Curve(lines: processorLines, span: span).stroke(Color.processor, style: StrokeStyle(lineWidth: 1, lineJoin: .round))
+                        Curve(lines: graphicsLines, span: span).stroke(Color.graphics, style: StrokeStyle(lineWidth: Look.shared.width, lineJoin: .round))
+                        Curve(lines: processorLines, span: span).stroke(Color.processor, style: StrokeStyle(lineWidth: Look.shared.width, lineJoin: .round))
                     }
                     .frame(height: Self.height)
                     .accessibilityElement()

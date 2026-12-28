@@ -71,8 +71,7 @@ private final class Delegate: NSObject, NSApplicationDelegate {
     }
 
     private func showSettings() {
-        let window = settings ?? NSWindow(contentViewController: NSHostingController(rootView: SettingsWindow(monitor: monitor)))
-        window.title = "設定"
+        let window = settings ?? NSWindow(contentViewController: settingsPages(monitor))
         window.styleMask = [.titled, .closable]
         window.isReleasedWhenClosed = false
         if settings == nil { window.center() }
@@ -120,6 +119,7 @@ extension String {
     static let menuBarSpace = "menuBarSpace"
 }
 
+@MainActor
 private extension NSImage {
     /// The numbers, each in its colour: how busy the two processors are, and the memory in the way that the user
     /// chose. The menu bar draws text in one colour only, so this is an image.
