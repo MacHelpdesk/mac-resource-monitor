@@ -9,11 +9,21 @@ struct Detail: Sendable {
     var memory: Memory
 }
 
+/// What was read at one time.
+private struct Reading: Sendable {
+    var programs: [Program]
+    var counters: Counters
+    var graphics: Graphics
+    var time: Date
+}
+
 /// Reads the numbers away from the main thread, and remembers those of the time before, as only differences say something.
 actor Sampler {
     private var total: (counters: Counters, time: Date)?
-    private var detail: (programs: [Program], counters: Counters, time: Date)?
-    private var minute: (programs: [Program], counters: Counters, time: Date)?
+    private var detail: Reading?
+    private var minute: Reading?
+    /// How busy the graphics processor was, at each time since the last minute.
+    private var graphicsParts: [Double] = []
     private var servers: (findings: [Residents.Finding], jobs: Set<Int32>?, time: Date)?
 
     /// The part of all cores that was busy since the last call.
@@ -25,39 +35,47 @@ actor Sampler {
         return ticks.busy + ticks.idle > 0 ? ticks.busy / (ticks.busy + ticks.idle) : nil
     }
 
+    func graphicsPart() -> Double? {
+        let part = Machine.graphicsPart()
+        if let part { graphicsParts.append(part) }
+        return part
+    }
+
     func startDetail() { detail = nil }
 
     func readDetail() -> Detail? {
         guard let counters = Machine.counters(), let memory = Machine.memory() else { return nil }
-        let programs = Machine.programs(), now = Date()
-        defer { detail = (programs, counters, now) }
+        let programs = Machine.programs(), now = Reading(programs: programs, counters: counters, graphics: Machine.graphics(), time: Date())
+        defer { detail = now }
         // The first time it is compared with the last minute, so that the window is not empty.
         guard let before = detail ?? minute else { return nil }
-        if servers.map({ now.timeIntervalSince($0.time) > 60 }) ?? true {
-            servers = (Residents(programs) { Machine.arguments($0) }.findings, Machine.jobs(), now)
+        if servers.map({ now.time.timeIntervalSince($0.time) > 60 }) ?? true {
+            servers = (Residents(programs) { Machine.arguments($0) }.findings, Machine.jobs(), now.time)
         }
-        return Detail(usages: Self.usages(before, (programs, counters, now)),
+        return Detail(usages: Self.usages(before, now),
                       // Without the list of `launchd` its services would look like leftovers.
-                      leftovers: servers?.jobs.map { leftovers(programs, jobs: $0) } ?? [], twice: (servers?.findings ?? []).map { $0.measured(programs, before: before.programs, seconds: now.timeIntervalSince(before.time)) },
+                      leftovers: servers?.jobs.map { leftovers(programs, jobs: $0) } ?? [], twice: (servers?.findings ?? []).map { $0.measured(programs, before: before.programs, seconds: now.time.timeIntervalSince(before.time)) },
                       memory: memory)
     }
 
     func readMinute() -> Minute? {
         guard let counters = Machine.counters(), let memory = Machine.memory() else { return nil }
-        let programs = Machine.programs(), now = Date()
-        defer { minute = (programs, counters, now) }
+        let now = Reading(programs: Machine.programs(), counters: counters, graphics: Machine.graphics(), time: Date()), parts = graphicsParts
+        defer { minute = now }
+        graphicsParts = []
         // After a sleep of the Mac it would be no minute.
-        guard let minute, now.timeIntervalSince(minute.time) < 180 else { return nil }
+        guard let minute, now.time.timeIntervalSince(minute.time) < 180 else { return nil }
         let ticks = counters.ticks(since: minute.counters)
-        return Minute(time: now, cores: Self.cores(ticks), held: memory.held, usages: Self.usages(minute, (programs, counters, now)))
+        return Minute(time: now.time, cores: Self.cores(ticks), held: memory.held, graphics: parts.isEmpty ? nil : parts.reduce(0, +) / Double(parts.count), usages: Self.usages(minute, now))
     }
 
     private static func cores(_ ticks: (busy: Double, idle: Double)) -> Double {
         ticks.busy + ticks.idle > 0 ? ticks.busy / (ticks.busy + ticks.idle) * Double(Machine.cores) : 0
     }
-    private static func usages(_ before: (programs: [Program], counters: Counters, time: Date), _ after: (programs: [Program], counters: Counters, time: Date)) -> [Usage] {
-        ResourceMonitorCore.usages(before.programs, after.programs, seconds: after.time.timeIntervalSince(before.time),
-                                   busy: cores(after.counters.ticks(since: before.counters))) { Machine.folder($0) }
+    private static func usages(_ before: Reading, _ after: Reading) -> [Usage] {
+        let seconds = after.time.timeIntervalSince(before.time)
+        return ResourceMonitorCore.usages(before.programs, after.programs, seconds: seconds, busy: cores(after.counters.ticks(since: before.counters)),
+                                          graphics: after.graphics.parts(since: before.graphics, seconds: seconds)) { Machine.folder($0) }
     }
 }
 

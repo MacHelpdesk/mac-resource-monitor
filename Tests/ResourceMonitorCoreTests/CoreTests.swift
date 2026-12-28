@@ -76,21 +76,21 @@ private let gigabyte = 1_073_741_824.0
     }
 
     @Test func `Small ups and downs are smoothed, and a level stays where it is`() throws {
-        let line = try #require(memoryLines(minutes((0..<60).map { 80 + ($0 % 2 == 0 ? 1 : -1) })).first)
-        #expect(line.count == 60 && line.allSatisfy { abs($0.held - 80) < 0.6 })
-        #expect(memoryLines(minutes(Array(repeating: 70, count: 9))).first?.allSatisfy { abs($0.held - 70) < 1e-9 } == true)
+        let line = try #require(smoothLines(minutes((0..<60).map { 80 + ($0 % 2 == 0 ? 1 : -1) }), of: \.held).first)
+        #expect(line.count == 60 && line.allSatisfy { abs($0.value - 80) < 0.6 })
+        #expect(smoothLines(minutes(Array(repeating: 70, count: 9)), of: \.held).first?.allSatisfy { abs($0.value - 70) < 1e-9 } == true)
     }
 
     /// That memory is gone within minutes is what the line is for.
     @Test func `A step stays a step`() throws {
-        let line = try #require(memoryLines(minutes(Array(repeating: 100, count: 30) + Array(repeating: 60, count: 30))).first)
-        #expect(line[24].held > 99 && line[35].held < 61)
+        let line = try #require(smoothLines(minutes(Array(repeating: 100, count: 30) + Array(repeating: 60, count: 30)), of: \.held).first)
+        #expect(line[24].value > 99 && line[35].value < 61)
     }
 
     @Test func `Nothing goes across a time without a record`() {
-        let lines = memoryLines(minutes([100, 100, 100]) + minutes([20, 20, 20], from: 3_600) + minutes([50], from: 9_000))
+        let lines = smoothLines(minutes([100, 100, 100]) + minutes([20, 20, 20], from: 3_600) + minutes([50], from: 9_000), of: \.held)
         #expect(lines.map(\.count) == [3, 3, 2])
-        #expect(lines[0].allSatisfy { abs($0.held - 100) < 1e-9 } && lines[1].allSatisfy { abs($0.held - 20) < 1e-9 } && lines[2].allSatisfy { $0.held == 50 })
+        #expect(lines[0].allSatisfy { abs($0.value - 100) < 1e-9 } && lines[1].allSatisfy { abs($0.value - 20) < 1e-9 } && lines[2].allSatisfy { $0.value == 50 })
     }
 }
 
@@ -592,5 +592,42 @@ private let gigabyte = 1_073_741_824.0
         // The system counts this time in ticks and not in nanoseconds, so a wrong unit would be off by 40 times.
         let used = gains(programs, Machine.programs())[getpid()] ?? 0
         #expect(used > 0.3 && used < 5)
+    }
+}
+
+@Suite struct GraphicsTests {
+    @Test func `Only what was used in between counts`() {
+        let before = Graphics(used: [1: 10, 2: 5, 3: 7]), now = Graphics(used: [1: 11, 2: 5, 3: 2, 4: 100])
+        // The second did nothing, the third closed a connection, and of the fourth nothing is known from before.
+        #expect(now.parts(since: before, seconds: 2) == [1: 0.5])
+        #expect(now.parts(since: before, seconds: 0) == [:])
+        #expect(now.parts(since: before, seconds: 0.5) == [1: 1])
+    }
+
+    @Test func `A group has what its programs use`() {
+        let list = [Program(id: 10, parent: 1, path: "/Applications/Film.app/Contents/MacOS/Film", used: 0), Program(id: 11, parent: 10, path: "/tmp/helper", used: 0)]
+        let film = usages(list, list, seconds: 1, busy: 0, graphics: [10: 0.25, 11: 0.5]) { _ in nil }.first { $0.name == "Film" }
+        #expect(film?.graphics == 0.75)
+    }
+
+    @Test func `Much of the graphics processor comes first too`() {
+        let all = [Usage(kind: .app, name: "busy", cores: 5, memory: 0, programs: 1), Usage(kind: .app, name: "film", cores: 0, memory: 0, graphics: 0.9, programs: 1)]
+        #expect(ranked(all, by: .mixed, cores: 10, memory: 100, limit: 8).shown.map(\.name) == ["film", "busy"])
+        #expect(ranked(all, by: .graphics, cores: 10, memory: 100, limit: 8).shown.map(\.name) == ["film"])
+    }
+
+    @Test func `The process is read from its connection`() {
+        #expect(Machine.process("pid 429, WindowServer") == 429)
+        #expect(Machine.process("WindowServer") == nil && Machine.process("pid , x") == nil)
+    }
+
+    @Test func `Minutes without the number are a gap in the line`() {
+        let minutes = [nil, nil, 0.2, 0.2, 0.2].enumerated().map { Minute(time: Date(timeIntervalSinceReferenceDate: Double($0) * 60), cores: 1, held: 1, graphics: $1, usages: []) }
+        #expect(smoothLines(minutes, of: \.graphics).map(\.count) == [3] && smoothLines(minutes, of: \.held).map(\.count) == [5])
+    }
+
+    @Test func `A record of an older version has no such number`() throws {
+        let old = Data(#"{"time":0,"cores":1,"held":2,"top":[]}"#.utf8)
+        #expect(try JSONDecoder().decode(Minute.self, from: old).graphics == nil)
     }
 }

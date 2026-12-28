@@ -8,13 +8,19 @@ import ServiceManagement
 final class Monitor {
     /// Of the whole Mac, for the menu bar.
     private(set) var percent: Int?
-    private(set) var memoryPercent: Int?
+    private(set) var graphicsPercent: Int?
+    /// As the menu bar shows it, so that it is drawn anew only when that changes.
+    private(set) var memoryHeld: String?
     private(set) var detail: Detail?
     private(set) var minutes: [Minute] = [] {
         // Here and not in the view, which is drawn anew with each move of the pointer.
-        didSet { memoryLines = ResourceMonitorCore.memoryLines(minutes) }
+        didSet {
+            memoryLines = smoothLines(minutes, of: \.held)
+            graphicsLines = smoothLines(minutes, of: \.graphics)
+        }
     }
-    private(set) var memoryLines: [[MemoryPoint]] = []
+    private(set) var memoryLines: [[LinePoint]] = []
+    private(set) var graphicsLines: [[LinePoint]] = []
     private(set) var paused: [Paused] = []
     var questions: [Question] { ResourceMonitorCore.questions(paused) }
     /// What went wrong last, in words for the user.
@@ -32,6 +38,7 @@ final class Monitor {
 
     /// Shows the window, as there is something to decide or to know.
     @ObservationIgnored var asks: () -> Void = {}
+    @ObservationIgnored var showsSettings: () -> Void = {}
     @ObservationIgnored private var icon = IconPlace()
     @ObservationIgnored private let sampler = Sampler()
     @ObservationIgnored private let watch = MemoryWatch()
@@ -64,8 +71,10 @@ final class Monitor {
                 let part = await monitor.sampler.busyPart()
                 let percent = part.map { Int(($0 * 100).rounded()) }
                 if percent != monitor.percent { monitor.percent = percent }
-                let memory = Machine.memory().map { Int(($0.held / $0.total * 100).rounded()) }
-                if memory != monitor.memoryPercent { monitor.memoryPercent = memory }
+                let graphics = await monitor.sampler.graphicsPart().map { Int(($0 * 100).rounded()) }
+                if graphics != monitor.graphicsPercent { monitor.graphicsPercent = graphics }
+                let held = Machine.memory().map { Words.steadyGigabytes($0.held) }
+                if held != monitor.memoryHeld { monitor.memoryHeld = held }
                 monitor.lookForIcon()
             },
             every(60, tolerance: 5) { monitor in
@@ -143,8 +152,10 @@ final class Monitor {
         } catch {
             problem = "登入時啟動的設定沒有改成：\(error.localizedDescription)"
         }
-        startsAtLogin = SMAppService.mainApp.status == .enabled
+        readStartsAtLogin()
     }
+
+    func readStartsAtLogin() { startsAtLogin = SMAppService.mainApp.status == .enabled }
 
     // MARK: Paused programs
 

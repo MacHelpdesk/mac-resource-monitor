@@ -11,12 +11,14 @@ public struct Minute: Codable, Equatable, Sendable, Identifiable {
     public var cores: Double
     /// Bytes held of all memory.
     public var held: Double
+    /// How busy the graphics processor was, from 0 to 1. Nil when it is not known, as in the records of older versions.
+    public var graphics: Double?
     /// Those that used the most.
     public var top: [Part]
     public var id: Date { time }
 
-    public init(time: Date, cores: Double, held: Double, usages: [Usage]) {
-        (self.time, self.cores, self.held) = (time, cores, held)
+    public init(time: Date, cores: Double, held: Double, graphics: Double? = nil, usages: [Usage]) {
+        (self.time, self.cores, self.held, self.graphics) = (time, cores, held, graphics)
         let parts = usages.flatMap { group in
             group.kind == .claudeCode ? group.parts.map { Part(name: "Claude Code（\($0.name)）", cores: $0.cores) } : [Part(name: group.name, cores: group.cores)]
         }

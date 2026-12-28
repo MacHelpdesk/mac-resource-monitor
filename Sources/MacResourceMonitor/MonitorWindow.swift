@@ -8,12 +8,12 @@ struct MonitorWindow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            TotalsView(percent: monitor.percent, memory: monitor.detail?.memory)
+            TotalsView(percent: monitor.percent, graphics: monitor.graphicsPercent, memory: monitor.detail?.memory)
             if let problem = monitor.problem { Label(problem, systemImage: "xmark.octagon").font(.callout).foregroundStyle(.red) }
             if !monitor.paused.isEmpty { PausedSection(monitor: monitor) }
             if monitor.iconIsMissing { IconSection() }
             if let warning = monitor.warning { Label(warning, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange) }
-            HistorySection(minutes: monitor.minutes, memoryLines: monitor.memoryLines)
+            HistorySection(minutes: monitor.minutes, memoryLines: monitor.memoryLines, graphicsLines: monitor.graphicsLines)
             if let detail = monitor.detail {
                 UsageSection(usages: detail.usages, memory: detail.memory.total)
                 if !detail.leftovers.isEmpty { LeftoverSection(leftovers: detail.leftovers) }
@@ -25,7 +25,7 @@ struct MonitorWindow: View {
             FooterView(monitor: monitor)
         }
         .padding(14)
-        .frame(width: 440)
+        .frame(width: 520)
         // Below the menu bar the window lets what is behind it through, which makes the text hard to read.
         .background(Color(nsColor: .windowBackgroundColor))
         .onAppear { monitor.opened() }
@@ -33,15 +33,18 @@ struct MonitorWindow: View {
     }
 }
 
-/// The two that this app is about, in the order that the user chose. It is the same everywhere.
-private struct InOrder<Processor: View, Memory: View>: View {
+/// The three that this app is about, in the order that the user chose. It is the same everywhere.
+private struct InOrder<Processor: View, Graphics: View, Memory: View>: View {
     @AppStorage(.memoryFirst) private var memoryFirst = false
     var apart = false
     @ViewBuilder let processor: Processor
+    @ViewBuilder let graphics: Graphics
     @ViewBuilder let memory: Memory
 
     var body: some View {
         if memoryFirst { memory } else { processor }
+        if apart { Spacer() }
+        graphics
         if apart { Spacer() }
         if memoryFirst { processor } else { memory }
     }
@@ -49,6 +52,7 @@ private struct InOrder<Processor: View, Memory: View>: View {
 
 private struct TotalsView: View {
     let percent: Int?
+    let graphics: Int?
     let memory: Memory?
 
     var body: some View {
@@ -56,9 +60,11 @@ private struct TotalsView: View {
             InOrder(apart: true) {
                 Text("CPU \(percent.map { "\($0)%" } ?? "…")").font(.title2.bold())
                 Text("共 \(Machine.cores) 核").foregroundStyle(.secondary)
+            } graphics: {
+                Text("GPU \(graphics.map { "\($0)%" } ?? "–")").font(.title2.bold())
             } memory: {
-                Text("RAM \(memory.map { "\(Int(($0.held / $0.total * 100).rounded()))%" } ?? "…")").font(.title2.bold())
-                if let memory { Text("\(Words.gigabytes(memory.held)) / \(Words.gigabytes(memory.total)) GB").foregroundStyle(.secondary) }
+                Text("RAM \(memory.map { "\(Words.steadyGigabytes($0.held)) GB" } ?? "…")").font(.title2.bold())
+                if let memory { Text("剩 \(Words.steadyGigabytes(memory.available)) GB").help("共 \(Words.gigabytes(memory.total)) GB").foregroundStyle(.secondary) }
             }
         }
         .monospacedDigit()
@@ -116,10 +122,10 @@ private struct UsageSection: View {
             UsageHeader(order: $order)
             ForEach(shown) { group in
                 if group.parts.isEmpty {
-                    UsageRow(name: group.name, cores: group.cores, memory: group.memory, total: memory)
+                    UsageRow(name: group.name, cores: group.cores, graphics: group.graphics, memory: group.memory, total: memory)
                 } else {
                     Button { showsSessions.toggle() } label: {
-                        UsageRow(name: group.name, cores: group.cores, memory: group.memory, total: memory, open: showsSessions)
+                        UsageRow(name: group.name, cores: group.cores, graphics: group.graphics, memory: group.memory, total: memory, open: showsSessions)
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint(showsSessions ? "收起各個 session" : "列出各個 session")
@@ -132,7 +138,7 @@ private struct UsageSection: View {
 }
 
 private enum Column {
-    static let bar: CGFloat = 40, cores: CGFloat = 52, memory: CGFloat = 66, spacing: CGFloat = 8
+    static let bar: CGFloat = 40, cores: CGFloat = 52, graphics: CGFloat = 40, memory: CGFloat = 66, spacing: CGFloat = 8
 }
 
 private struct UsageHeader: View {
@@ -140,17 +146,27 @@ private struct UsageHeader: View {
 
     var body: some View {
         HStack(spacing: Column.spacing) {
-            Text(order == .mixed ? "綜合排序" : order == .cores ? "依 CPU 排序" : "依 RAM 排序")
-                .help("綜合：CPU 或 RAM，用得比較多的那一種佔整台 Mac 的比例")
+            Text(title).help("綜合：CPU、GPU 或 RAM，用得最多的那一種佔整台 Mac 的比例")
             Spacer(minLength: 4)
             InOrder {
                 ColumnButton(title: "CPU", column: .cores, width: Column.bar + Column.spacing + Column.cores, order: $order)
+            } graphics: {
+                ColumnButton(title: "GPU", column: .graphics, width: Column.bar + Column.spacing + Column.graphics, order: $order)
             } memory: {
                 ColumnButton(title: "RAM", column: .memory, width: Column.bar + Column.spacing + Column.memory, order: $order)
             }
         }
         .font(.callout)
         .foregroundStyle(.secondary)
+    }
+
+    private var title: String {
+        switch order {
+        case .mixed: "綜合排序"
+        case .cores: "依 CPU 排序"
+        case .graphics: "依 GPU 排序"
+        case .memory: "依 RAM 排序"
+        }
     }
 }
 
@@ -185,7 +201,7 @@ private struct SessionRows: View {
 
     var body: some View {
         let (shown, rest) = ranked(sessions, by: order, cores: Double(Machine.cores), memory: memory, limit: 6)
-        ForEach(shown) { UsageRow(name: $0.name, cores: $0.cores, memory: $0.memory, total: memory, indent: 16).foregroundStyle(.secondary) }
+        ForEach(shown) { UsageRow(name: $0.name, cores: $0.cores, graphics: $0.graphics, memory: $0.memory, total: memory, indent: 16).foregroundStyle(.secondary) }
         if !rest.isEmpty { RestRow(name: "其他 \(rest.count) 個資料夾", rest: rest, memory: memory, indent: 16) }
     }
 }
@@ -197,13 +213,14 @@ private struct RestRow: View {
     var indent: CGFloat = 0
 
     var body: some View {
-        UsageRow(name: name, cores: rest.reduce(0) { $0 + $1.cores }, memory: rest.reduce(0) { $0 + $1.memory }, total: memory, indent: indent).foregroundStyle(.secondary)
+        UsageRow(name: name, cores: rest.reduce(0) { $0 + $1.cores }, graphics: rest.reduce(0) { $0 + $1.graphics }, memory: rest.reduce(0) { $0 + $1.memory }, total: memory, indent: indent).foregroundStyle(.secondary)
     }
 }
 
 private struct UsageRow: View {
     let name: String
     let cores: Double
+    let graphics: Double
     let memory: Double
     /// The memory of the Mac.
     let total: Double
@@ -215,10 +232,13 @@ private struct UsageRow: View {
             if let open { Image(systemName: "chevron.right").rotationEffect(.degrees(open ? 90 : 0)).font(.caption).foregroundStyle(.secondary) }
             Text(name).lineLimit(1).truncationMode(.middle).padding(.leading, indent)
             Spacer(minLength: 4)
-            // Both are parts of the whole Mac, so that their lengths can be compared.
+            // All are parts of the whole Mac, so that their lengths can be compared.
             InOrder {
                 PartBar(part: cores / Double(Machine.cores), color: .processor)
                 Text("\(Words.cores(cores)) 核").monospacedDigit().frame(width: Column.cores, alignment: .trailing)
+            } graphics: {
+                PartBar(part: graphics, color: .graphics)
+                Text(Words.percent(graphics)).monospacedDigit().frame(width: Column.graphics, alignment: .trailing)
             } memory: {
                 PartBar(part: memory / total, color: .memory)
                 Text(Words.size(memory)).monospacedDigit().frame(width: Column.memory, alignment: .trailing)
@@ -277,7 +297,9 @@ private struct TwiceSection: View {
 
 private struct HistorySection: View {
     let minutes: [Minute]
-    let memoryLines: [[MemoryPoint]]
+    let memoryLines: [[LinePoint]]
+    let graphicsLines: [[LinePoint]]
+    private static let processorOpacity = 0.5
     @State private var time: Date?
     @AppStorage(.memoryFirst) private var memoryFirst = false
 
@@ -287,25 +309,31 @@ private struct HistorySection: View {
                 Text("最近 6 小時").font(.headline)
                 Spacer()
                 if minutes.count > 1 {
-                    InOrder { HistoryKey(name: "CPU（核）", color: .processor, height: 8) } memory: { HistoryKey(name: "RAM（GB）", color: .memory, height: 2) }
+                    InOrder { HistoryKey(name: "CPU（核）", color: .processor, opacity: Self.processorOpacity, height: 8) } graphics: { HistoryKey(name: "GPU", color: .graphics, height: 2) } memory: { HistoryKey(name: "RAM（GB）", color: .memory, height: 2) }
                 }
             }
             if minutes.count < 2 {
                 Text("每分鐘記一次，幾分鐘後這裡會有圖。").font(.callout).foregroundStyle(.secondary)
             } else {
-                // Both are drawn as parts of the whole Mac. So each axis goes from nothing to all there is, and the two can be compared.
+                // All are drawn as parts of the whole Mac. So each axis goes from nothing to all there is, and they can be compared.
                 let cores = Double(Machine.cores), memory = Double(ProcessInfo.processInfo.physicalMemory)
                 Chart {
                     // Each stretch is a mark of its own: a line across the time without a record would look measured.
                     ForEach(stretches(minutes), id: \.first?.time) { stretch in
                         ForEach(points(stretch)) {
                             AreaMark(x: .value("時間", $0.time), y: .value("CPU", $0.cores / cores), series: .value("段", stretch[0].time), stacking: .unstacked)
-                                .foregroundStyle(Color.processor.opacity(0.5))
+                                .foregroundStyle(Color.processor.opacity(Self.processorOpacity))
+                        }
+                    }
+                    ForEach(graphicsLines, id: \.first?.time) { line in
+                        ForEach(line) {
+                            LineMark(x: .value("時間", $0.time), y: .value("GPU", min(max($0.value, 0), 1)), series: .value("段", "GPU \(line[0].time)"))
+                                .foregroundStyle(Color.graphics).lineStyle(StrokeStyle(lineWidth: 2, lineJoin: .round))
                         }
                     }
                     ForEach(memoryLines, id: \.first?.time) { line in
                         ForEach(line) {
-                            LineMark(x: .value("時間", $0.time), y: .value("RAM", $0.held / memory), series: .value("段", "RAM \(line[0].time)"))
+                            LineMark(x: .value("時間", $0.time), y: .value("RAM", $0.value / memory), series: .value("段", "RAM \(line[0].time)"))
                                 .foregroundStyle(Color.memory).lineStyle(StrokeStyle(lineWidth: 2, lineJoin: .round))
                         }
                     }
@@ -362,12 +390,13 @@ private struct HistorySection: View {
 private struct HistoryKey: View {
     let name: String
     let color: Color
+    var opacity = 1.0
     /// As the mark looks: an area or a line.
     let height: CGFloat
 
     var body: some View {
         HStack(spacing: 4) {
-            Rectangle().fill(color.opacity(height > 2 ? 0.5 : 1)).frame(width: 12, height: height).accessibilityHidden(true)
+            Rectangle().fill(color.opacity(opacity)).frame(width: 12, height: height).accessibilityHidden(true)
             Text(name).font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -388,31 +417,19 @@ private struct ChosenMinute: View {
     }
 
     private func uses(_ minute: Minute) -> String {
-        let both = ["CPU \(Words.cores(minute.cores)) 核", "RAM \(Words.size(minute.held))"]
-        return (memoryFirst ? both.reversed() : both).joined(separator: "，")
+        let all = ["CPU \(Words.cores(minute.cores)) 核", minute.graphics.map { "GPU \(Words.percent($0))" }, "RAM \(Words.size(minute.held))"].compactMap(\.self)
+        return (memoryFirst ? all.reversed() : all).joined(separator: "，")
     }
 }
 
 private struct FooterView: View {
-    @Bindable var monitor: Monitor
-    @AppStorage(.memoryFirst) private var memoryFirst = false
+    let monitor: Monitor
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Toggle("RAM 快用完時，暫停正在暴增的程式", isOn: $monitor.guards)
-            Picker("左邊顯示", selection: $memoryFirst) {
-                Text("CPU").tag(false)
-                Text("RAM").tag(true)
-            }
-            .pickerStyle(.segmented)
-            .fixedSize()
-            .help("選單列和這個視窗都照這個順序")
-            HStack {
-                Toggle("登入時啟動", isOn: Binding { monitor.startsAtLogin } set: { monitor.setStartsAtLogin($0) })
-                Spacer()
-                Button("結束 App") { NSApp.terminate(nil) }.help(monitor.paused.isEmpty ? "結束這個 App" : "已暫停的程式會維持暫停，下次開啟時再問你")
-            }
+        HStack {
+            Button("設定…") { monitor.showsSettings() }.keyboardShortcut(",")
+            Spacer()
+            Button("結束 App") { NSApp.terminate(nil) }.help(monitor.paused.isEmpty ? "結束這個 App" : "已暫停的程式會維持暫停，下次開啟時再問你")
         }
-        .toggleStyle(.checkbox)
     }
 }

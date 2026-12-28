@@ -11,13 +11,13 @@ enum Main {
 
     private static func printOnce() {
         guard let first = Machine.counters() else { return print("讀不到這台 Mac 的 CPU 用量。") }
-        let before = Machine.programs(), start = Date()
+        let before = Machine.programs(), graphicsBefore = Machine.graphics(), start = Date()
         Thread.sleep(forTimeInterval: 2)
         guard let second = Machine.counters(), let memory = Machine.memory() else { return print("讀不到這台 Mac 的用量。") }
-        let programs = Machine.programs(), seconds = Date().timeIntervalSince(start), ticks = second.ticks(since: first), busy = ticks.busy / max(ticks.busy + ticks.idle, 1) * Double(Machine.cores)
-        print("CPU \(Words.cores(busy)) / \(Machine.cores) 核　RAM \(Words.size(memory.held)) / \(Words.size(memory.total))")
-        for group in usages(before, programs, seconds: seconds, busy: busy, folder: Machine.folder) where group.cores >= 0.05 || group.kind == .claudeCode {
-            print("\(Words.cores(group.cores)) 核\t\(Words.size(group.memory))\t\(group.name)")
+        let programs = Machine.programs(), graphics = Machine.graphics(), seconds = Date().timeIntervalSince(start), ticks = second.ticks(since: first), busy = ticks.busy / max(ticks.busy + ticks.idle, 1) * Double(Machine.cores)
+        print("CPU \(Words.cores(busy)) / \(Machine.cores) 核　GPU \(Machine.graphicsPart().map(Words.percent) ?? "–")　RAM \(Words.size(memory.held)) / \(Words.size(memory.total))")
+        for group in usages(before, programs, seconds: seconds, busy: busy, graphics: graphics.parts(since: graphicsBefore, seconds: seconds), folder: Machine.folder) where group.cores >= 0.05 || group.graphics >= 0.01 || group.kind == .claudeCode {
+            print("\(Words.cores(group.cores)) 核\tGPU \(Words.percent(group.graphics))\t\(Words.size(group.memory))\t\(group.name)")
             for part in group.parts { print("  \(Words.cores(part.cores)) 核\t\(Words.size(part.memory))\t\(part.name)") }
         }
         guard let jobs = Machine.jobs() else { return print("問不到 launchd 的名單，沒有找殘留的程式。") }
@@ -44,11 +44,13 @@ struct MonitorApp: App {
 private final class Delegate: NSObject, NSApplicationDelegate {
     let monitor = Monitor()
     private var window: NSWindow?
+    private var settings: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // A notification can be off or silenced, and the menu bar can be full. This window is seen in any case, and does
         // not take the keyboard from what the user is doing.
         monitor.asks = { [weak self] in self?.showWindow().orderFrontRegardless() }
+        monitor.showsSettings = { [weak self] in self?.showSettings() }
         if !monitor.paused.isEmpty { monitor.asks() }
     }
 
@@ -57,6 +59,18 @@ private final class Delegate: NSObject, NSApplicationDelegate {
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
         return false
+    }
+
+    private func showSettings() {
+        let window = settings ?? NSWindow(contentViewController: NSHostingController(rootView: SettingsWindow(monitor: monitor)))
+        window.title = "設定"
+        window.styleMask = [.titled, .closable]
+        window.isReleasedWhenClosed = false
+        if settings == nil { window.center() }
+        settings = window
+        // The app has no icon in the Dock. Without this the window would open behind the others.
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
     }
 
     private func showWindow() -> NSWindow {
@@ -78,8 +92,8 @@ private struct MenuBarLabel: View {
 
     var body: some View {
         if monitor.paused.isEmpty {
-            Image(nsImage: .menuBar(processor: monitor.percent, memory: monitor.memoryPercent, memoryFirst: memoryFirst))
-                .accessibilityLabel("CPU 用量 \(monitor.percent ?? 0)%，RAM 用量 \(monitor.memoryPercent ?? 0)%")
+            Image(nsImage: .menuBar(processor: monitor.percent, graphics: monitor.graphicsPercent, memoryHeld: monitor.memoryHeld, memoryFirst: memoryFirst))
+                .accessibilityLabel("CPU 用量 \(monitor.percent.map { "\($0)%" } ?? "不明")，GPU 用量 \(monitor.graphicsPercent.map { "\($0)%" } ?? "不明")，RAM 用了 \(monitor.memoryHeld.map { "\($0) GB" } ?? "不明")")
         } else {
             Label("已暫停 \(monitor.questions.count)", systemImage: "exclamationmark.triangle.fill").labelStyle(.titleAndIcon)
         }
@@ -92,22 +106,46 @@ extension String {
 }
 
 private extension NSImage {
-    /// The two numbers, each in its colour. The menu bar draws text in one colour only, so this is an image.
-    static func menuBar(processor: Int?, memory: Int?, memoryFirst: Bool) -> NSImage {
-        let text = NSMutableAttributedString(), both = [("C", processor, NSColor.menuBarProcessor), ("R", memory, .menuBarMemory)]
-        for (letter, value, color) in memoryFirst ? both.reversed() : both {
-            if text.length > 0 { text.append(NSAttributedString(string: " ", attributes: [.font: NSFont.systemFont(ofSize: 12), .kern: 3.5])) }
-            text.append(NSAttributedString(string: letter, attributes: [.font: NSFont.systemFont(ofSize: 14, weight: .heavy), .foregroundColor: color, .kern: 2]))
-            text.append(NSAttributedString(string: value.map { "\($0)%" } ?? "–", attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium), .foregroundColor: color]))
-        }
-        let size = text.size()
+    /// The numbers, each in its colour: how busy the two processors are, and how many GB of memory are held. Of all three,
+    /// more is busier. The menu bar draws text in one colour only, so this is an image.
+    static func menuBar(processor: Int?, graphics: Int?, memoryHeld: String?, memoryFirst: Bool) -> NSImage {
+        let all = [
+            MenuBarColumn(letter: "C", value: processor.map { "\($0)%" }, widest: "100%", color: .menuBarProcessor),
+            MenuBarColumn(letter: "G", value: graphics.map { "\($0)%" }, widest: "100%", color: .menuBarGraphics),
+            MenuBarColumn(letter: "R", value: memoryHeld, widest: Words.steadyGigabytes(Double(ProcessInfo.processInfo.physicalMemory)), color: .menuBarMemory),
+        ]
+        let columns = memoryFirst ? all.reversed() : all
+        // The last one needs no space after it.
+        let width = columns.reduce(-MenuBarColumn.space) { $0 + $1.width + MenuBarColumn.space }, height = columns.map(\.height).max() ?? 0
         // Drawn anew when the menu bar turns light or dark, and the colours follow.
-        let image = NSImage(size: NSSize(width: size.width.rounded(.up), height: size.height.rounded(.up)), flipped: false) { _ in
-            text.draw(at: .zero)
+        let image = NSImage(size: NSSize(width: width.rounded(.up), height: height.rounded(.up)), flipped: false) { _ in
+            var x = 0.0
+            for column in columns {
+                column.text(column.value ?? "–").draw(at: NSPoint(x: x, y: 0))
+                x += column.width + MenuBarColumn.space
+            }
             return true
         }
         image.isTemplate = false
         return image
+    }
+}
+
+/// Has the width of its widest value at all times, so that nothing moves when a number gets a digit more or less.
+private struct MenuBarColumn {
+    static let space = 5.0
+    let letter: String
+    let value: String?
+    let widest: String
+    let color: NSColor
+
+    var width: Double { text(widest).size().width }
+    var height: Double { text(widest).size().height }
+
+    func text(_ value: String) -> NSAttributedString {
+        let text = NSMutableAttributedString(string: letter, attributes: [.font: NSFont.systemFont(ofSize: 14, weight: .heavy), .foregroundColor: color, .kern: 2])
+        text.append(NSAttributedString(string: value, attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium), .foregroundColor: color]))
+        return text
     }
 }
 
