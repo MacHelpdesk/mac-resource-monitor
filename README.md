@@ -2,7 +2,7 @@
 
 Mac 變慢時，看得出 CPU 與 RAM 被誰用掉：哪個 App，或哪個 Claude Code session。RAM 快被某個程式用完時，先暫停它，再問你要怎麼辦。
 
-**[下載 0.2.4](https://github.com/MacHelpdesk/mac-resource-monitor/releases/download/v0.2.4/MacResourceMonitor-0.2.4.zip)**　·　[所有版本](https://github.com/MacHelpdesk/mac-resource-monitor/releases)
+**[下載最新版](https://github.com/MacHelpdesk/mac-resource-monitor/releases/latest)**　·　[所有版本](https://github.com/MacHelpdesk/mac-resource-monitor/releases)
 
 需要 Apple 晶片的 Mac。解壓縮後拖進「應用程式」再打開；要每次登入時啟動，在「設定…」裡勾選。
 
