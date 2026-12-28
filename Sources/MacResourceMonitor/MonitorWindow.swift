@@ -326,7 +326,7 @@ private struct HistorySection: View {
                 Text("最近 6 小時").font(.headline)
                 Spacer()
                 if minutes.count > 1 {
-                    InOrder { HistoryKey(name: "CPU", color: .processor, height: 2) } graphics: { HistoryKey(name: "GPU", color: .graphics, height: 2) } memory: { HistoryKey(name: "RAM（GB）", color: .memory, opacity: Self.memoryOpacity, height: 8) }
+                    InOrder { HistoryKey(name: "CPU", color: .processor, height: 2) } graphics: { HistoryKey(name: "GPU", color: .graphics, height: 2) } memory: { HistoryKey(name: "RAM", color: .memory, opacity: Self.memoryOpacity, height: 8) }
                 }
             }
             if minutes.count < 2 {
@@ -370,7 +370,7 @@ private struct HistorySection: View {
                         AxisValueLabel { Text(Words.percent(mark.as(Double.self) ?? 0)) }
                     }
                     AxisMarks(position: memoryFirst ? .leading : .trailing, values: [0, 0.5, 1]) { mark in
-                        AxisValueLabel { Text((mark.as(Double.self) ?? 0) * memory / 1_073_741_824, format: .number.precision(.fractionLength(0...1))) }
+                        AxisValueLabel { Text("\(Words.gigabytes((mark.as(Double.self) ?? 0) * memory)) GB") }
                     }
                 }
                 .chartXSelection(value: $time)
