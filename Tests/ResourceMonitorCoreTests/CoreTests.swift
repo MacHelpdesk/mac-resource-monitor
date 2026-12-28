@@ -71,6 +71,7 @@ private let gigabyte = 1_073_741_824.0
         let asked = Machine.programs { $0 == getpid() ? 7 : nil }
         #expect(asked.filter { $0.responsible != nil }.map(\.id) == [getpid()])
         #expect(asked.first { $0.id == getpid() }?.responsible == 7)
+        #expect(asked.contains { $0.id == getppid() })
         let own = Machine.programs().first { $0.id == getpid() }
         #expect(own != nil && own?.responsible == Machine.responsible(getpid()))
     }
@@ -78,15 +79,15 @@ private let gigabyte = 1_073_741_824.0
     // spectra-scenario: usage-groups / the number belongs to a later program / an app that started before or after the helper
     @Test func `A program that started later is not the one that a helper works for`() {
         func origin(app: UInt64, helper: UInt64) -> Origins.Origin {
-            let programs = [Program(id: 10, parent: 1, path: "/Applications/Big.app/Contents/MacOS/Big", used: 0, started: app),
-                            Program(id: 11, parent: 1, path: "/usr/libexec/helper", used: 0, started: helper, responsible: 10)]
+            let programs = [Program(id: 10, parent: 1, path: "/Applications/Big.app/Contents/MacOS/Big", used: app == 0 ? nil : 0, started: app),
+                            Program(id: 11, parent: 1, path: "/usr/libexec/helper", used: helper == 0 ? nil : 0, started: helper, responsible: 10)]
             return Origins(programs) { _ in nil }.origin(programs[1])
         }
         let big = Origins.Origin(kind: .app, name: "Big")
         #expect(origin(app: 100, helper: 200) == big)
         #expect(origin(app: 200, helper: 200) == big)
         #expect(origin(app: 300, helper: 200) == .init(kind: .system, name: "系統"))
-        // 0 is a start that cannot be read.
+        // 0 is a start that cannot be read, and then the use cannot be read either.
         #expect(origin(app: 300, helper: 0) == big)
         #expect(origin(app: 0, helper: 200) == big)
     }
