@@ -12,9 +12,11 @@ A program shows an app or a session of Claude Code when its own path, or the pat
 
 A program comes with macOS when its file is in `/System/` but not in `/System/Applications/`, or in `/usr/libexec/`, `/usr/sbin/`, `/sbin/` or `/Library/Apple/`. The commands in `/usr/bin/` and `/bin/` are run by the user and are not meant.
 
+The program that another one, its helper, works for is the one in the list with the number that macOS names, unless that one started later than the helper: then it has only taken the number over, and the helper works for nobody. When the start of one of the two cannot be read, the answer of macOS is used. A helper whose start cannot be read adds only itself to the number of programs, as its use cannot be read either.
+
 A program that shows neither an app nor a session, and that comes with macOS or whose use cannot be read, SHALL count to the app or the session that the program it works for shows.
 
-For whom a program works SHALL be read in the same pass as its path and its use, and SHALL NOT be asked again when the groups are made. The answer SHALL NOT be used when the program with that number started later than the helper: it has only taken the number over.
+For whom a program works SHALL be read in the same pass as its path and its use, and SHALL NOT be asked again when the groups are made.
 
 #### Scenario: the list is read
 
@@ -67,20 +69,22 @@ For whom a program works SHALL be read in the same pass as its path and its use,
 #### Scenario: the number belongs to a later program
 
 - **WHEN** the program that has the number in the list started later than the helper
-- **THEN** the answer is not used
+- **THEN** the helper works for nobody
 
 ##### Example: an app that started before or after the helper
 
-| The helper started at 200, the app "Big" with the number it names at | Origin |
-| --- | --- |
-| 100 | the app "Big" |
-| 200 | the app "Big" |
-| 300 | 系統 |
+| Start of the helper | Start of the app "Big", which has the number that macOS names | Origin |
+| --- | --- | --- |
+| 200 | 100 | the app "Big" |
+| 200 | 200 | the app "Big" |
+| 200 | 300 | 系統 |
+| cannot be read | 300 | the app "Big" |
+| 200 | cannot be read | the app "Big" |
 
 ---
 ### Requirement: Without an app to name, a program of macOS counts to the system
 
-A program that shows neither an app nor a session, and that comes with macOS or whose use cannot be read, SHALL count to the group "系統" when macOS does not name the program it works for, when the answer is not used, or when the program it works for shows neither an app nor a session.
+A program that shows neither an app nor a session, and that comes with macOS or whose use cannot be read, SHALL count to the group "系統" when it works for nobody, or when the program it works for shows neither an app nor a session.
 
 #### Scenario: neither an app nor a session is found
 
