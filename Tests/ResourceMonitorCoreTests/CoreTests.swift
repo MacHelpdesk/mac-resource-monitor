@@ -59,16 +59,31 @@ private let gigabyte = 1_073_741_824.0
         let app = Program(id: 10, parent: 1, path: "/Applications/Big.app/Contents/MacOS/Big", used: 0)
         func origin(_ answer: Int32?) -> Origins.Origin {
             let service = Program(id: 11, parent: 1, path: "/opt/service", responsible: answer)
-            return Origins([app, service]) { _ in nil }.origin(service)
+            return Origins([app, Program(id: 20, parent: 1, path: claude), service]) { $0 == 20 ? "/work/alpha" : nil }.origin(service)
         }
         #expect(origin(10) == .init(kind: .app, name: "Big"))
         #expect(origin(nil) == .init(kind: .system, name: "系統"))
+        #expect(origin(20) == .init(kind: .session, name: "alpha", place: "/work/alpha"))
     }
 
-    // spectra-scenario: usage-groups / the list is read / the program that makes the list
-    @Test(.enabled(if: Machine.responsible(getpid()) != nil)) func `For whom a program works is read with the list`() {
-        let own = Machine.programs().first { $0.id == getpid() }
-        #expect(own != nil && own?.responsible == Machine.responsible(getpid()))
+    // spectra-scenario: usage-groups / the list is read / an answer and no answer
+    @Test func `For whom a program works is read with the list`() {
+        func own(_ answer: Int32?) -> Program? { Machine.programs { _ in answer }.first { $0.id == getpid() } }
+        #expect(own(7)?.responsible == 7)
+        #expect(own(nil) != nil && own(nil)?.responsible == nil)
+        #expect(Machine.programs().first { $0.id == getpid() }?.responsible == Machine.responsible(getpid()))
+    }
+
+    // spectra-scenario: usage-groups / the number belongs to a later program / an app that started before or after the helper
+    @Test func `A program that started later is not the one that a helper works for`() {
+        func origin(app: UInt64, helper: UInt64) -> String {
+            let programs = [Program(id: 10, parent: 1, path: "/Applications/Big.app/Contents/MacOS/Big", used: 0, started: app),
+                            Program(id: 11, parent: 1, path: "/usr/libexec/helper", used: 0, started: helper, responsible: 10)]
+            return Origins(programs) { _ in nil }.origin(programs[1]).name
+        }
+        #expect(origin(app: 100, helper: 200) == "Big")
+        #expect(origin(app: 200, helper: 200) == "Big")
+        #expect(origin(app: 300, helper: 200) == "系統")
     }
 
     // spectra-scenario: usage-groups / neither an app nor a session is found / four answers that lead to neither
@@ -77,13 +92,15 @@ private let gigabyte = 1_073_741_824.0
         #expect(Origins(programs) { _ in nil }.origin(programs[0]) == .init(kind: .system, name: "系統"))
     }
 
-    // spectra-scenario: usage-groups / the answer names another app / two programs that work for a terminal
+    // spectra-scenario: usage-groups / the answer names another app / three programs that work for a terminal
     @Test func `What a program shows itself comes before the program it works for`() {
         let programs = [Program(id: 10, parent: 1, path: "/Applications/Terminal.app/Contents/MacOS/Terminal", used: 0), Program(id: 20, parent: 1, path: "/Applications/Big.app/Contents/MacOS/Big", used: 0),
-                        Program(id: 21, parent: 20, path: "/usr/libexec/helper", used: 0, responsible: 10), Program(id: 30, parent: 1, path: "/opt/tool", used: 0, responsible: 10)]
+                        Program(id: 21, parent: 20, path: "/usr/libexec/helper", used: 0, responsible: 10), Program(id: 30, parent: 1, path: "/opt/tool", used: 0, responsible: 10),
+                        Program(id: 31, parent: 1, path: "/usr/bin/ssh", used: 0, responsible: 10)]
         let origins = Origins(programs) { _ in nil }
         #expect(origins.origin(programs[2]) == .init(kind: .app, name: "Big"))
         #expect(origins.origin(programs[3]) == .init(kind: .other, name: "tool"))
+        #expect(origins.origin(programs[4]) == .init(kind: .other, name: "ssh"))
     }
 
     // spectra-scenario: usage-groups / macOS is asked about a process that is not there / a number that no process has

@@ -46,7 +46,10 @@ public struct Origins {
         if let own = found(from: program) { return own }
         guard program.isOfSystem || program.used == nil else { return Origin(kind: .other, name: program.name) }
         // `launchd` starts the pages of a browser and the helpers of apps, so that nothing above them names the app.
-        return program.responsible.flatMap { byID[$0] }.flatMap(found) ?? Origin(kind: .system, name: "系統")
+        guard let other = program.responsible.flatMap({ byID[$0] }),
+              // Numbers are used again. One that started later than the helper has only taken the number over.
+              program.started == 0 || other.started <= program.started else { return Origin(kind: .system, name: "系統") }
+        return found(from: other) ?? Origin(kind: .system, name: "系統")
     }
 
     /// The session or the app that the path of a program, or of one above it, names.
@@ -101,7 +104,7 @@ public func usages(_ before: [Program], _ after: [Program], seconds: Double, bus
 }
 
 extension Program {
-    /// Comes with macOS and is no app that a person opens.
+    /// Comes with macOS and is no app that a person opens, nor a command that a person runs, as those in `/usr/bin/` are.
     var isOfSystem: Bool {
         ["/System/", "/usr/libexec/", "/usr/sbin/", "/sbin/", "/Library/Apple/"].contains(where: path.hasPrefix) && !path.hasPrefix("/System/Applications/")
     }

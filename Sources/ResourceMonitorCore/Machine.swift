@@ -75,7 +75,9 @@ public enum Machine {
         return Double(base.numer) / Double(base.denom) / 1_000_000_000
     }()
 
-    public static func programs() -> [Program] {
+    public static func programs() -> [Program] { programs { responsible($0) } }
+
+    static func programs(responsible: (Int32) -> Int32?) -> [Program] {
         // Some may be started between the two calls.
         var ids = [pid_t](repeating: 0, count: Int(max(proc_listallpids(nil, 0), 0)) + 256)
         let count = proc_listallpids(&ids, Int32(ids.count * MemoryLayout<pid_t>.size))
