@@ -1,4 +1,3 @@
-import Charts
 import ResourceMonitorCore
 import SwiftUI
 
@@ -13,7 +12,9 @@ struct MonitorWindow: View {
             if !monitor.paused.isEmpty { PausedSection(monitor: monitor) }
             if monitor.iconIsMissing { IconSection() }
             if let warning = monitor.warning { Label(warning, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange) }
-            HistorySection(hours: monitor.keptHours, minutes: monitor.minutes, memoryLines: monitor.memoryLines, processorLines: monitor.processorLines, graphicsLines: monitor.graphicsLines)
+            HistorySection(hours: monitor.shownHours, minutes: monitor.minutes, memoryLines: monitor.memoryLines, processorLines: monitor.processorLines, graphicsLines: monitor.graphicsLines)
+                // What it says next to the pointer goes over the list below.
+                .zIndex(1)
             if let detail = monitor.detail {
                 UsageSection(usages: detail.usages, memory: detail.memory.total)
                 if !detail.leftovers.isEmpty { LeftoverSection(leftovers: detail.leftovers) }
@@ -34,7 +35,7 @@ struct MonitorWindow: View {
 }
 
 /// The three that this app is about, in the order that the user chose. It is the same everywhere.
-private struct InOrder<Processor: View, Graphics: View, Memory: View>: View {
+struct InOrder<Processor: View, Graphics: View, Memory: View>: View {
     @AppStorage(.memoryFirst) private var memoryFirst = false
     var apart = false
     @ViewBuilder let processor: Processor
@@ -310,151 +311,6 @@ private struct TwiceSection: View {
             }
             if findings.count > 5 { Text("還有 \(findings.count - 5) 個").font(.callout).foregroundStyle(.secondary) }
         }
-    }
-}
-
-private struct HistorySection: View {
-    let hours: Int
-    let minutes: [Minute]
-    let memoryLines: [[LinePoint]]
-    let processorLines: [[LinePoint]]
-    let graphicsLines: [[LinePoint]]
-    private static let memoryOpacity = 0.22
-    @State private var pointer = Pointer()
-    @AppStorage(.memoryFirst) private var memoryFirst = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 12) {
-                Text("最近 \(hours) 小時").font(.headline)
-                Spacer()
-                if minutes.count > 1 {
-                    InOrder { HistoryKey(name: "CPU", color: .processor, height: 2) } graphics: { HistoryKey(name: "GPU", color: .graphics, height: 2) } memory: { HistoryKey(name: "RAM", color: .memory, opacity: Self.memoryOpacity, height: 8) }
-                }
-            }
-            if minutes.count < 2 {
-                Text("每分鐘記一次，幾分鐘後這裡會有圖。").font(.callout).foregroundStyle(.secondary)
-            } else {
-                // All are drawn as parts of the whole Mac. So each axis goes from nothing to all there is, and they can be compared.
-                let memory = Double(ProcessInfo.processInfo.physicalMemory)
-                Chart {
-                    // The memory is a level: all is well as long as it stays below the top. So it is behind and pale, and
-                    // the two that come and go are lines.
-                    ForEach(memoryLines, id: \.first?.time) { line in
-                        ForEach(line) {
-                            AreaMark(x: .value("時間", $0.time), y: .value("RAM", $0.value / memory), series: .value("段", "RAM \(line[0].time)"), stacking: .unstacked)
-                                .foregroundStyle(Color.memory.opacity(Self.memoryOpacity))
-                        }
-                    }
-                    plot("GPU", graphicsLines, from: 0, color: .graphics)
-                    plot("CPU", processorLines, from: graphicsLines.count, color: .processor)
-                }
-                .chartXAxis {
-                    // On its own the axis names the day after midnight, which leaves no room for the time.
-                    AxisMarks { mark in
-                        AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [4, 3]))
-                        // The name of a time goes to the right of its line. Next to the end there is no room for it.
-                        if let time = mark.as(Date.self), let first = minutes.first?.time, let last = minutes.last?.time,
-                           last.timeIntervalSince(time) > last.timeIntervalSince(first) * 0.1 {
-                            AxisValueLabel(format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute())
-                        }
-                    }
-                }
-                .chartYScale(domain: 0...1)
-                .chartYAxis {
-                    AxisMarks(position: memoryFirst ? .trailing : .leading, values: [0, 0.5, 1]) { mark in
-                        AxisGridLine()
-                        AxisValueLabel { Text(Words.percent(mark.as(Double.self) ?? 0)) }
-                    }
-                    AxisMarks(position: memoryFirst ? .leading : .trailing, values: [0, 0.5, 1]) { mark in
-                        AxisValueLabel { Text("\(Words.gigabytes((mark.as(Double.self) ?? 0) * memory)) GB") }
-                    }
-                }
-                .chartOverlay { PointerLine(pointer: pointer, minutes: minutes, chart: $0) }
-                .frame(height: 90)
-                ChosenMinute(pointer: pointer, minutes: minutes)
-            }
-        }
-    }
-
-    /// Each stretch is a line of its own: one across the time without a record would look measured.
-    private func plot(_ name: String, _ lines: [[LinePoint]], from first: Int, color: Color) -> some ChartContent {
-        let points = lines.enumerated().flatMap { index, line in line.map { PlotPoint(time: $0.time, value: min(max($0.value, 0), 1), line: first + index) } }
-        return LinePlot(points, x: .value("時間", \.time), y: .value(name, \.value), series: .value("段", \.line))
-            .foregroundStyle(color).lineStyle(StrokeStyle(lineWidth: 1, lineJoin: .round))
-    }
-}
-
-private struct PlotPoint: Identifiable {
-    let time: Date
-    let value: Double
-    let line: Int
-    var id: Date { time }
-}
-
-/// Where the pointer is. Apart from the chart, whose thousands of points would be drawn anew with each move.
-@MainActor @Observable
-private final class Pointer {
-    var time: Date?
-}
-
-private struct PointerLine: View {
-    let pointer: Pointer
-    let minutes: [Minute]
-    let chart: ChartProxy
-
-    var body: some View {
-        GeometryReader { place in
-            let frame = chart.plotFrame.map { place[$0] }
-            Rectangle().fill(.clear).contentShape(.rect).onContinuousHover { phase in
-                if case .active(let point) = phase, let frame { pointer.time = chart.value(atX: point.x - frame.minX) } else { pointer.time = nil }
-            }
-            if let frame, let minute = pointer.time.flatMap({ recorded(near: $0, in: minutes) }), let x = chart.position(forX: minute.time) {
-                Rectangle().fill(.secondary).frame(width: 1, height: frame.height).position(x: frame.minX + x, y: frame.midY).allowsHitTesting(false)
-            }
-        }
-    }
-}
-
-private struct HistoryKey: View {
-    let name: String
-    let color: Color
-    var opacity = 1.0
-    /// As the mark looks: an area or a line.
-    let height: CGFloat
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Rectangle().fill(color.opacity(opacity)).frame(width: 12, height: height).accessibilityHidden(true)
-            Text(name).font(.caption).foregroundStyle(.secondary)
-        }
-    }
-}
-
-private struct ChosenMinute: View {
-    let pointer: Pointer
-    let minutes: [Minute]
-    @AppStorage(.memoryFirst) private var memoryFirst = false
-
-    var body: some View {
-        // None: there is no record of that time.
-        let minute = pointer.time.map { recorded(near: $0, in: minutes) } ?? minutes.last
-        VStack(alignment: .leading, spacing: 2) {
-            Text(minute.map { "\($0.time.formatted(date: .omitted, time: .shortened))　\(uses($0))" } ?? "這段時間沒有紀錄").bold()
-            Text((minute?.top ?? []).prefix(3).map { "\($0.name) \(Words.cores($0.cores))" }.joined(separator: "、")).lineLimit(1, reservesSpace: true).foregroundStyle(.secondary)
-        }
-        .font(.callout)
-        .monospacedDigit()
-    }
-
-    /// Each as a part of all there is.
-    private func uses(_ minute: Minute) -> String {
-        let all = [
-            "CPU \(Words.cores(minute.cores)) / \(Machine.cores) 核",
-            minute.graphics.map { "GPU \(Int(($0 * 100).rounded())) / 100%" },
-            "RAM \(Words.steadyGigabytes(minute.held)) / \(Words.gigabytes(Double(ProcessInfo.processInfo.physicalMemory))) GB",
-        ].compactMap(\.self)
-        return (memoryFirst ? all.reversed() : all).joined(separator: "　")
     }
 }
 

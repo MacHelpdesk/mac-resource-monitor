@@ -2,7 +2,7 @@
 
 Mac 變慢時，看得出 CPU 與 RAM 被誰用掉：哪個 App，或哪個 Claude Code session。RAM 快被某個程式用完時，先暫停它，再問你要怎麼辦。
 
-**[下載 0.2.3](https://github.com/MacHelpdesk/mac-resource-monitor/releases/download/v0.2.3/MacResourceMonitor-0.2.3.zip)**　·　[所有版本](https://github.com/MacHelpdesk/mac-resource-monitor/releases)
+**[下載 0.2.4](https://github.com/MacHelpdesk/mac-resource-monitor/releases/download/v0.2.4/MacResourceMonitor-0.2.4.zip)**　·　[所有版本](https://github.com/MacHelpdesk/mac-resource-monitor/releases)
 
 需要 Apple 晶片的 Mac。解壓縮後拖進「應用程式」再打開；要每次登入時啟動，在「設定…」裡勾選。
 
@@ -12,7 +12,7 @@ Mac 變慢時，看得出 CPU 與 RAM 被誰用掉：哪個 App，或哪個 Clau
 
 選單列平常是「C 44%　G 12%　R 36.4」：C 是 CPU、G 是 GPU，都是佔整台 Mac 的比例；R 是 RAM 還剩幾 GB，越小越吃緊。在「設定…」裡可以改成顯示用了幾 GB 或百分比，也可以選 CPU 與 RAM 誰在左邊。點開之後：
 
-- **最近 6 小時**（設定裡可以改成 1、12 或 24 小時，更早的自動刪除）：藍線是 CPU，綠線是 GPU，刻度是百分比；後面的淡橘色是 RAM，刻度是 GB。到頂就是滿載或用完。游標移到圖上，看那時是誰在用。Mac 睡眠或 App 沒開的時段是空白。
+- **最近 6 小時**（設定裡可以改成 1、12、24 小時或不刪除）：藍線是 CPU，綠線是 GPU，刻度是百分比；後面的淡橘色是 RAM，刻度是 GB。到頂就是滿載或用完。游標移到圖上，旁邊的小框會寫那一分鐘的用量，以及誰用最多 CPU。Mac 睡眠或 App 沒開的時段是空白。
 - **誰在用**：依 App 分組，Claude Code 再依 session 的資料夾分開。CPU、GPU 與 RAM 各有一條長條，都是佔整台 Mac 的比例。
 - **排序**：平常是綜合排序，CPU、GPU 或 RAM 其中一種用得多，就排在前面。點其中一個欄位的名稱，就只照那一種排，再點一次回到綜合。
 - **可能殘留**：開它的程式已經不在、自己還在用 CPU 的。
@@ -44,7 +44,7 @@ CPU 的部分只顯示，不停止任何程式。
 
 | | |
 |---|---|
-| 已實測 | App 自己平均用一個核心的 0.54%、RAM 21 MB；分組與總量一致；真的會暴增的程式被暫停後不再增加（以 8 GB 的門檻模擬）；兩顆按鈕；重新開啟後會再問一次暫停中的程式；選單列放不下圖示時的說明；一個指令開出的六個程式一起增加時被找到並暫停（以 8 GB 的門檻模擬），「全部繼續」與「全部結束」 |
+| 已實測 | App 自己平均用一個核心的 0.7%、RAM 22 MB，視窗開著時約 3%、36 MB；分組與總量一致；真的會暴增的程式被暫停後不再增加（以 8 GB 的門檻模擬）；兩顆按鈕；重新開啟後會再問一次暫停中的程式；選單列放不下圖示時的說明；一個指令開出的六個程式一起增加時被找到並暫停（以 8 GB 的門檻模擬），「全部繼續」與「全部結束」 |
 | 未驗證 | 真的把整台 Mac 的 RAM 用到只剩 10%；通知上的按鈕；結束其他選單列 App 之後，圖示是否一定會出現；macOS 15 到 26（程式允許安裝，但沒有試過） |
 
 ## 建置
@@ -60,4 +60,4 @@ scripts/build-app.sh          # 產生 .build/MacResourceMonitor.app
 
 判斷的條件與理由寫在 [`docs/design.md`](docs/design.md)。用量紀錄只留在你的 Mac：`~/.config/mac-resource-monitor/`。這個 repo 只放工具。
 
-圖上曲線的平滑使用 [StatSwiftNonparametricRegression](https://github.com/StatSwift/StatSwiftNonparametricRegression)（MIT 授權）。
+圖上 RAM 的平滑使用 [StatSwiftNonparametricRegression](https://github.com/StatSwift/StatSwiftNonparametricRegression)（MIT 授權）。

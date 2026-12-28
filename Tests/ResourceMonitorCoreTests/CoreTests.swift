@@ -453,6 +453,17 @@ private let gigabyte = 1_073_741_824.0
 }
 
 @Suite struct HistoryTests {
+    @Test func `The times of the axis are round, and few`() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "Asia/Taipei"))
+        let start = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 28, hour: 6, minute: 58)))
+        func hours(_ length: Double) -> [Double] { timeTicks(from: start, to: start + length * 3600, calendar: calendar).map { $0.timeIntervalSince(calendar.startOfDay(for: start)) / 3600 } }
+        #expect(hours(6) == [7, 8, 9, 10, 11, 12])
+        #expect(hours(24) == [8, 12, 16, 20, 24, 28])
+        #expect(hours(1) == [7, 7.25, 7.5, 7.75] || hours(1).count <= 7)
+        #expect(hours(0).isEmpty)
+    }
+
     @Test func `Time without a record parts the minutes`() {
         let times = [0.0, 60, 125, 3600, 3660].map { Minute(time: Date(timeIntervalSince1970: $0), cores: 1, held: 0, usages: []) }
         #expect(stretches(times).map(\.count) == [3, 2])
@@ -492,6 +503,26 @@ private let gigabyte = 1_073_741_824.0
         #expect(History(file, now: minute(900).time).minutes == third.minutes)
         #expect(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int == 0o600)
         #expect(History(file, now: minute(2000).time).minutes.isEmpty)
+    }
+
+    @Test func `What is never deleted goes to a file for each month, once, also when the app was away`() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "history.jsonl")
+        var history = History(file, kept: 3600, archives: true, now: minute(0).time)
+        for time in 0..<300 { try history.add(minute(Double(time))) }
+        // More than a month later.
+        let later = 60.0 * 24 * 40
+        history = History(file, kept: 3600, archives: true, now: minute(later).time)
+        #expect(history.minutes.isEmpty)
+        try history.add(minute(later))
+        for time in 1..<130 { try history.add(minute(later + Double(time))) }
+        #expect(history.archived.count == 2)
+        let texts = try (history.archived + [file]).map { try String(contentsOf: $0, encoding: .utf8) }
+        let times = try texts.joined().split(separator: "\n").map { try JSONDecoder().decode(Minute.self, from: Data($0.utf8)).time }
+        #expect(times.count == 430 && Set(times).count == 430)
+        #expect(try history.archived.allSatisfy { try FileManager.default.attributesOfItem(atPath: $0.path)[.posixPermissions] as? Int == 0o600 })
+        try history.deleteArchived()
+        #expect(history.archived.isEmpty && FileManager.default.fileExists(atPath: file.path))
     }
 
     @Test func `With a shorter time to keep, the older ones leave the file with the next minute`() throws {

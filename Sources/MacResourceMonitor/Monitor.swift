@@ -31,19 +31,30 @@ final class Monitor {
     var guards: Bool = UserDefaults.standard.object(forKey: "guards") as? Bool ?? true {
         didSet { UserDefaults.standard.set(guards, forKey: "guards") }
     }
-    static let choicesOfHours = [1, 6, 12, 24]
+    /// Zero: they are never deleted.
+    static let choicesOfHours = [1, 6, 12, 24, 0]
     /// How long the records are kept. The chart follows at once, and the older ones go with the next minute: a wrong click
     /// can still be taken back.
     var keptHours: Int = Monitor.savedHours {
         didSet {
             UserDefaults.standard.set(keptHours, forKey: "keptHours")
-            history.kept = Double(keptHours) * 3600
+            (history.kept, history.archives) = (Double(shownHours) * 3600, keptHours == 0)
             showMinutes()
         }
     }
+    /// What the chart shows, and what is held in memory.
+    var shownHours: Int { Self.shown(keptHours) }
+    private static func shown(_ hours: Int) -> Int { hours == 0 ? 24 : hours }
     private static var savedHours: Int {
-        let saved = UserDefaults.standard.integer(forKey: "keptHours")
-        return choicesOfHours.contains(saved) ? saved : 6
+        let saved = UserDefaults.standard.object(forKey: "keptHours") as? Int
+        return saved.flatMap { choicesOfHours.contains($0) ? $0 : nil } ?? 6
+    }
+    var hasArchived: Bool { !history.archived.isEmpty }
+    let folder: URL
+
+    /// The user agreed to it.
+    func deleteArchived() {
+        do { try history.deleteArchived() } catch { problem = "更早的紀錄沒有全部刪除：\(error.localizedDescription)" }
     }
     private(set) var startsAtLogin = SMAppService.mainApp.status == .enabled
 
@@ -62,7 +73,8 @@ final class Monitor {
     @ObservationIgnored private let pausedFile: URL
 
     init(folder: URL = .homeDirectory.appending(path: ".config/mac-resource-monitor")) {
-        history = History(folder.appending(path: "history.jsonl"), kept: Double(Self.savedHours) * 3600, now: Date())
+        self.folder = folder
+        history = History(folder.appending(path: "history.jsonl"), kept: Double(Self.shown(Self.savedHours)) * 3600, archives: Self.savedHours == 0, now: Date())
         pausedFile = folder.appending(path: "paused.json")
         minutes = history.minutes
         // Those that ran on or ended while this app was not there need no decision.
@@ -179,10 +191,16 @@ final class Monitor {
     }
 
     func setStartsAtLogin(_ on: Bool) {
+        problem = nil
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
         } catch {
             problem = "登入時啟動的設定沒有改成：\(error.localizedDescription)"
+        }
+        // Turned off there, an app cannot turn it on by itself.
+        if on, SMAppService.mainApp.status == .requiresApproval {
+            problem = "macOS 不允許這個 App 在登入時啟動。請在「系統設定」的「登入項目」把它打開。"
+            SMAppService.openSystemSettingsLoginItems()
         }
         readStartsAtLogin()
     }
