@@ -23,17 +23,21 @@ public struct Program: Equatable, Sendable {
     public var memory: Double?
     /// Seconds since it was started, without those the Mac slept.
     public var age: Double?
-    /// When it was started, as the system counts. With the number of the process it tells one program from a later one.
+    /// When it was started, as the system counts, and 0 when that cannot be read. With the number of the process it tells one
+    /// program from a later one.
     public var started: UInt64 = 0
     public var group: Int32 = 0
     /// Apps' extensions and services have one of their own.
     public var session: Int32 = 0
     public var stopped = false
+    /// The program that it works for, as macOS sees it: for a page of Safari that is Safari. Nil when macOS does not say.
+    public var responsible: Int32?
 
     public init(id: Int32, parent: Int32, path: String, used: Double? = nil, ended: Double = 0, memory: Double? = nil, age: Double? = nil,
-                started: UInt64 = 0, group: Int32 = 0, session: Int32 = 0, stopped: Bool = false) {
+                started: UInt64 = 0, group: Int32 = 0, session: Int32 = 0, stopped: Bool = false, responsible: Int32? = nil) {
         (self.id, self.parent, self.path, self.used, self.ended) = (id, parent, path, used, ended)
         (self.memory, self.age, self.started, self.group, self.session, self.stopped) = (memory, age, started, group, session, stopped)
+        self.responsible = responsible
     }
 
     public var name: String { path.split(separator: "/").last.map(String.init) ?? "程序 \(id)" }
@@ -72,7 +76,9 @@ public enum Machine {
         return Double(base.numer) / Double(base.denom) / 1_000_000_000
     }()
 
-    public static func programs() -> [Program] {
+    public static func programs() -> [Program] { programs { responsible($0) } }
+
+    static func programs(responsible: (Int32) -> Int32?) -> [Program] {
         // Some may be started between the two calls.
         var ids = [pid_t](repeating: 0, count: Int(max(proc_listallpids(nil, 0), 0)) + 256)
         let count = proc_listallpids(&ids, Int32(ids.count * MemoryLayout<pid_t>.size))
@@ -93,7 +99,7 @@ public enum Machine {
                            memory: status == 0 ? Double(usage.ri_phys_footprint) : nil,
                            age: status == 0 ? Double(now - min(usage.ri_proc_start_abstime, now)) * secondsPerTick : nil,
                            started: usage.ri_proc_start_abstime, group: pid_t(info.pbsi_pgid), session: getsid(id),
-                           stopped: info.pbsi_status == UInt32(SSTOP))
+                           stopped: info.pbsi_status == UInt32(SSTOP), responsible: responsible(id))
         }
     }
 
@@ -130,6 +136,17 @@ public enum Machine {
         let path = withUnsafeBytes(of: &info.pvi_cdir.vip_path) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
         return path.isEmpty ? nil : path
     }
+
+    /// The program for which another one works. No header names the function that knows it, so it is looked up, and without
+    /// it nobody is named.
+    static func responsible(_ id: Int32, ask: ((pid_t) -> pid_t)? = responsibleFor) -> Int32? {
+        guard let answer = ask?(id), answer > 0 else { return nil }
+        return answer
+    }
+    static let responsibleFor: (@convention(c) (pid_t) -> pid_t)? = {
+        // The number of `RTLD_DEFAULT`, which Swift does not know: look in all that is loaded.
+        dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_get_pid_responsible_for_pid").map { unsafeBitCast($0, to: (@convention(c) (pid_t) -> pid_t).self) }
+    }()
 
     /// What `launchd` runs for this user: these have no parent although nobody left them behind. Nil when it cannot be asked.
     public static func jobs() -> Set<Int32>? {

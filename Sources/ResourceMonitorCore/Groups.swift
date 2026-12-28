@@ -22,7 +22,9 @@ public struct Usage: Equatable, Sendable, Identifiable {
     }
 }
 
-/// Where a program comes from: the nearest Claude Code above it, else the outermost app, else the system, else itself.
+/// Where a program comes from: the nearest Claude Code above it, else the outermost app. A program that has neither, and
+/// that is of macOS or does not tell its use, comes from where the program it works for comes from, else from the system. Any
+/// other comes from itself.
 public struct Origins {
     public struct Origin: Hashable, Sendable {
         public var kind: Usage.Kind
@@ -41,6 +43,17 @@ public struct Origins {
     }
 
     public func origin(_ program: Program) -> Origin {
+        if let own = found(from: program) { return own }
+        guard program.isOfSystem || program.used == nil else { return Origin(kind: .other, name: program.name) }
+        // `launchd` starts the pages of a browser and the helpers of apps, so that nothing above them names the app.
+        guard let other = program.responsible.flatMap({ byID[$0] }),
+              // Numbers are used again. One that started later than the helper has only taken the number over.
+              program.started == 0 || other.started <= program.started else { return Origin(kind: .system, name: "系統") }
+        return found(from: other) ?? Origin(kind: .system, name: "系統")
+    }
+
+    /// The session or the app that the path of a program, or of one above it, names.
+    private func found(from program: Program) -> Origin? {
         var app: String?
         for one in [program] + above(program, in: byID) {
             if one.isClaudeCode {
@@ -49,8 +62,7 @@ public struct Origins {
             }
             if let bundle = one.path.split(separator: "/").first(where: { $0.hasSuffix(".app") }) { app = String(bundle.dropLast(4)) }
         }
-        if let app { return Origin(kind: .app, name: app) }
-        return program.isOfSystem || program.used == nil ? Origin(kind: .system, name: "系統") : Origin(kind: .other, name: program.name)
+        return app.map { Origin(kind: .app, name: $0) }
     }
 }
 
@@ -92,7 +104,7 @@ public func usages(_ before: [Program], _ after: [Program], seconds: Double, bus
 }
 
 extension Program {
-    /// Comes with macOS and is no app that a person opens.
+    /// Comes with macOS and is no app that a person opens, nor a command that a person runs, as those in `/usr/bin/` are.
     var isOfSystem: Bool {
         ["/System/", "/usr/libexec/", "/usr/sbin/", "/sbin/", "/Library/Apple/"].contains(where: path.hasPrefix) && !path.hasPrefix("/System/Applications/")
     }

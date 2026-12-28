@@ -33,6 +33,93 @@ private let gigabyte = 1_073_741_824.0
         let origins = Origins(programs) { "/work/\($0)" }
         #expect(origins.origin(programs[2]) == .init(kind: .session, name: "11", place: "/work/11"))
     }
+
+    // spectra-scenario: usage-groups / launchd started the helper / a page of a browser
+    @Test func `A page of a browser counts to the browser and not to the system`() {
+        let programs = [Program(id: 10, parent: 1, path: "/Applications/Browser.app/Contents/MacOS/Browser", used: 0, memory: gigabyte),
+                        Program(id: 11, parent: 1, path: "/System/Library/Frameworks/WebKit.framework/XPCServices/Page.xpc/Page", used: 0, memory: 3 * gigabyte, responsible: 10)]
+        let all = usages(programs, programs, seconds: 1, busy: 0) { _ in nil }
+        let browser = all.first { $0.name == "Browser" }, system = all.first { $0.kind == .system }
+        #expect(browser?.kind == .app && browser?.programs == 2 && browser?.memory == 4 * gigabyte)
+        #expect(system?.programs == 0 && system?.memory == 0)
+    }
+
+    // spectra-scenario: usage-groups / the helper works for a part of an app or of a session / two tools with somebody above them
+    @Test func `A helper that works for a tool counts to the session or the app above the tool`() {
+        let programs = [Program(id: 10, parent: 1, path: claude), Program(id: 11, parent: 10, path: "/bin/zsh"), Program(id: 12, parent: 1, path: "/usr/libexec/helper", used: 0, responsible: 11),
+                        Program(id: 20, parent: 1, path: "/Applications/Big.app/Contents/MacOS/Big", used: 0), Program(id: 21, parent: 20, path: "/bin/zsh"),
+                        Program(id: 22, parent: 1, path: "/usr/libexec/helper", used: 0, responsible: 21)]
+        let origins = Origins(programs) { $0 == 10 ? "/work/alpha" : nil }
+        #expect(origins.origin(programs[2]) == .init(kind: .session, name: "alpha", place: "/work/alpha"))
+        #expect(origins.origin(programs[5]) == .init(kind: .app, name: "Big"))
+    }
+
+    // spectra-scenario: usage-groups / the use of the program cannot be read / a service of another user
+    @Test func `A program whose use cannot be read counts to the app it works for, or to the system`() {
+        let app = Program(id: 10, parent: 1, path: "/Applications/Big.app/Contents/MacOS/Big", used: 0)
+        func origin(_ answer: Int32?) -> Origins.Origin {
+            let service = Program(id: 11, parent: 1, path: "/opt/service", responsible: answer)
+            return Origins([app, Program(id: 20, parent: 1, path: claude), service]) { $0 == 20 ? "/work/alpha" : nil }.origin(service)
+        }
+        #expect(origin(10) == .init(kind: .app, name: "Big"))
+        #expect(origin(nil) == .init(kind: .system, name: "系統"))
+        #expect(origin(20) == .init(kind: .session, name: "alpha", place: "/work/alpha"))
+    }
+
+    // spectra-scenario: usage-groups / the list is read / an answer and no answer
+    @Test func `For whom a program works is read with the list`() {
+        let asked = Machine.programs { $0 == getpid() ? 7 : nil }
+        #expect(asked.filter { $0.responsible != nil }.map(\.id) == [getpid()])
+        #expect(asked.first { $0.id == getpid() }?.responsible == 7)
+        #expect(asked.contains { $0.id == getppid() })
+        let own = Machine.programs().first { $0.id == getpid() }
+        #expect(own != nil && own?.responsible == Machine.responsible(getpid()))
+    }
+
+    // spectra-scenario: usage-groups / the number belongs to a later program / an app that started before or after the helper
+    @Test func `A program that started later is not the one that a helper works for`() {
+        func origin(app: UInt64, helper: UInt64) -> Origins.Origin {
+            let programs = [Program(id: 10, parent: 1, path: "/Applications/Big.app/Contents/MacOS/Big", used: app == 0 ? nil : 0, started: app),
+                            Program(id: 11, parent: 1, path: "/usr/libexec/helper", used: helper == 0 ? nil : 0, started: helper, responsible: 10)]
+            return Origins(programs) { _ in nil }.origin(programs[1])
+        }
+        let big = Origins.Origin(kind: .app, name: "Big")
+        #expect(origin(app: 100, helper: 200) == big)
+        #expect(origin(app: 200, helper: 200) == big)
+        #expect(origin(app: 300, helper: 200) == .init(kind: .system, name: "系統"))
+        // 0 is a start that cannot be read, and then the use cannot be read either.
+        #expect(origin(app: 300, helper: 0) == big)
+        #expect(origin(app: 0, helper: 200) == big)
+    }
+
+    // spectra-scenario: usage-groups / neither an app nor a session is found / four answers that lead to neither
+    @Test(arguments: [nil, 10, 99, 11] as [Int32?]) func `A helper for whom no app is found counts to the system`(answer: Int32?) {
+        let programs = [Program(id: 10, parent: 1, path: "/usr/libexec/helper", used: 0, responsible: answer), Program(id: 11, parent: 1, path: "/usr/libexec/other", used: 0)]
+        #expect(Origins(programs) { _ in nil }.origin(programs[0]) == .init(kind: .system, name: "系統"))
+    }
+
+    // spectra-scenario: usage-groups / the answer names another app / three programs that work for a terminal
+    @Test func `What a program shows itself comes before the program it works for`() {
+        let programs = [Program(id: 10, parent: 1, path: "/Applications/Terminal.app/Contents/MacOS/Terminal", used: 0), Program(id: 20, parent: 1, path: "/Applications/Big.app/Contents/MacOS/Big", used: 0),
+                        Program(id: 21, parent: 20, path: "/usr/libexec/helper", used: 0, responsible: 10), Program(id: 30, parent: 1, path: "/opt/tool", used: 0, responsible: 10),
+                        Program(id: 31, parent: 1, path: "/usr/bin/ssh", used: 0, responsible: 10)]
+        let origins = Origins(programs) { _ in nil }
+        #expect(origins.origin(programs[2]) == .init(kind: .app, name: "Big"))
+        #expect(origins.origin(programs[3]) == .init(kind: .other, name: "tool"))
+        #expect(origins.origin(programs[4]) == .init(kind: .other, name: "ssh"))
+    }
+
+    // spectra-scenario: usage-groups / macOS is asked about a process that is not there / a number that no process has
+    @Test(.enabled(if: Machine.responsibleFor != nil)) func `Nobody is named for a process that is not there`() {
+        #expect(Machine.responsible(99_999_999) == nil)
+    }
+
+    @Test func `Only the number of a program is taken for an answer`() {
+        #expect(Machine.responsible(7) { _ in -1 } == nil)
+        #expect(Machine.responsible(7) { _ in 0 } == nil)
+        #expect(Machine.responsible(7) { $0 + 1 } == 8)
+        #expect(Machine.responsible(7, ask: nil) == nil)
+    }
 }
 
 @Suite struct LeftoverTests {
