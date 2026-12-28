@@ -150,8 +150,7 @@ private struct UsageHeader: View {
 
     var body: some View {
         HStack(spacing: Column.between) {
-            Text(title).help("綜合：CPU、GPU 或 RAM，用得最多的那一種佔整台 Mac 的比例")
-            Spacer(minLength: 0)
+            Text(title).help("綜合：CPU、GPU 或 RAM，用得最多的那一種佔整台 Mac 的比例").frame(maxWidth: .infinity, alignment: .leading)
             InOrder {
                 ColumnButton(title: "CPU", column: .cores, width: Column.cores, order: $order)
             } graphics: {
@@ -237,7 +236,7 @@ private struct UsageRow: View {
                 if let open { Image(systemName: "chevron.right").rotationEffect(.degrees(open ? 90 : 0)).font(.caption).foregroundStyle(.secondary) }
                 Text(name).lineLimit(1).truncationMode(.middle).padding(.leading, indent)
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
             // All are parts of the whole Mac, so that their lengths can be compared.
             InOrder {
                 UsageCell(text: "\(Words.cores(cores)) 核", isNothing: cores < 0.05, part: cores / Double(Machine.cores), color: .processor, width: Column.cores)
