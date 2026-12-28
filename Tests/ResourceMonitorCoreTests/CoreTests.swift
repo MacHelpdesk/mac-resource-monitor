@@ -4,8 +4,6 @@ import Testing
 
 private let claude = "/opt/share/claude/versions/2.1.0"
 private let gigabyte = 1_073_741_824.0
-/// macOS names nobody that a program works for.
-private let nobody: @Sendable (Int32) -> Int32? = { _ in nil }
 
 @Suite struct GroupTests {
     @Test func `Programs of one session count to its folder, others to their app or the system`() {
@@ -16,7 +14,7 @@ private let nobody: @Sendable (Int32) -> Int32? = { _ in nil }
              Program(id: 31, parent: 30, path: "/Applications/Big.app/Contents/Helper.app/Contents/MacOS/Helper", used: used),
              Program(id: 40, parent: 1, path: "/usr/sbin/rootd"), Program(id: 50, parent: 1, path: "/opt/tool", used: used)]
         }
-        let all = usages(list(0), list(10), seconds: 10, busy: 8, responsible: nobody) { $0 == 10 ? "/work/alpha" : "/work/beta" }
+        let all = usages(list(0), list(10), seconds: 10, busy: 8) { $0 == 10 ? "/work/alpha" : "/work/beta" }
         #expect(all.map(\.name) == ["Claude Code", "Big", "系統", "tool"])
         #expect(all.map(\.cores) == [3, 2, 2, 1])
         #expect(all[0].parts.map(\.name) == ["alpha", "beta"])
@@ -25,61 +23,78 @@ private let nobody: @Sendable (Int32) -> Int32? = { _ in nil }
 
     @Test func `Two folders with one name are two`() {
         let programs = [Program(id: 10, parent: 1, path: claude, used: 0), Program(id: 20, parent: 1, path: claude, used: 0), Program(id: 30, parent: 1, path: claude, used: 0)]
-        let parts = usages(programs, programs, seconds: 1, busy: 0, responsible: nobody) { $0 == 10 ? "/work/client/api" : "/work/internal/api" }[0].parts
+        let parts = usages(programs, programs, seconds: 1, busy: 0) { $0 == 10 ? "/work/client/api" : "/work/internal/api" }[0].parts
         #expect(Set(parts.map(\.name)) == ["client/api", "internal/api"])
         #expect(parts.map(\.programs).sorted() == [1, 2])
     }
 
     @Test func `A session below another one is a session of its own`() {
         let programs = [Program(id: 10, parent: 1, path: claude), Program(id: 11, parent: 10, path: claude), Program(id: 12, parent: 11, path: "/bin/ls")]
-        let origins = Origins(programs, responsible: nobody) { "/work/\($0)" }
+        let origins = Origins(programs) { "/work/\($0)" }
         #expect(origins.origin(programs[2]) == .init(kind: .session, name: "11", place: "/work/11"))
     }
 
     // spectra-scenario: usage-groups / launchd started the helper / a page of a browser
     @Test func `A page of a browser counts to the browser and not to the system`() {
         let programs = [Program(id: 10, parent: 1, path: "/Applications/Browser.app/Contents/MacOS/Browser", used: 0, memory: gigabyte),
-                        Program(id: 11, parent: 1, path: "/System/Library/Frameworks/WebKit.framework/XPCServices/Page.xpc/Page", used: 0, memory: 3 * gigabyte)]
-        let all = usages(programs, programs, seconds: 1, busy: 0, responsible: { $0 == 11 ? 10 : nil }) { _ in nil }
+                        Program(id: 11, parent: 1, path: "/System/Library/Frameworks/WebKit.framework/XPCServices/Page.xpc/Page", used: 0, memory: 3 * gigabyte, responsible: 10)]
+        let all = usages(programs, programs, seconds: 1, busy: 0) { _ in nil }
         let browser = all.first { $0.name == "Browser" }, system = all.first { $0.kind == .system }
-        #expect(browser?.programs == 2 && browser?.memory == 4 * gigabyte)
+        #expect(browser?.kind == .app && browser?.programs == 2 && browser?.memory == 4 * gigabyte)
         #expect(system?.programs == 0 && system?.memory == 0)
     }
 
-    // spectra-scenario: usage-groups / the helper works for a part of an app or of a session / a tool below a session of Claude Code
-    @Test func `A helper that works for a tool counts to the session above the tool`() {
-        let programs = [Program(id: 10, parent: 1, path: claude), Program(id: 11, parent: 10, path: "/bin/zsh"), Program(id: 12, parent: 1, path: "/usr/libexec/helper", used: 0)]
-        let origins = Origins(programs, responsible: { $0 == 12 ? 11 : nil }) { $0 == 10 ? "/work/alpha" : nil }
+    // spectra-scenario: usage-groups / the helper works for a part of an app or of a session / two tools with somebody above them
+    @Test func `A helper that works for a tool counts to the session or the app above the tool`() {
+        let programs = [Program(id: 10, parent: 1, path: claude), Program(id: 11, parent: 10, path: "/bin/zsh"), Program(id: 12, parent: 1, path: "/usr/libexec/helper", used: 0, responsible: 11),
+                        Program(id: 20, parent: 1, path: "/Applications/Big.app/Contents/MacOS/Big", used: 0), Program(id: 21, parent: 20, path: "/bin/zsh"),
+                        Program(id: 22, parent: 1, path: "/usr/libexec/helper", used: 0, responsible: 21)]
+        let origins = Origins(programs) { $0 == 10 ? "/work/alpha" : nil }
         #expect(origins.origin(programs[2]) == .init(kind: .session, name: "alpha", place: "/work/alpha"))
+        #expect(origins.origin(programs[5]) == .init(kind: .app, name: "Big"))
     }
 
     // spectra-scenario: usage-groups / the use of the program cannot be read / a service of another user
     @Test func `A program whose use cannot be read counts to the app it works for, or to the system`() {
-        let programs = [Program(id: 10, parent: 1, path: "/Applications/Big.app/Contents/MacOS/Big", used: 0), Program(id: 11, parent: 1, path: "/opt/service")]
-        #expect(Origins(programs, responsible: { $0 == 11 ? 10 : nil }) { _ in nil }.origin(programs[1]).name == "Big")
-        #expect(Origins(programs, responsible: nobody) { _ in nil }.origin(programs[1]).kind == .system)
+        let app = Program(id: 10, parent: 1, path: "/Applications/Big.app/Contents/MacOS/Big", used: 0)
+        func origin(_ answer: Int32?) -> Origins.Origin {
+            let service = Program(id: 11, parent: 1, path: "/opt/service", responsible: answer)
+            return Origins([app, service]) { _ in nil }.origin(service)
+        }
+        #expect(origin(10) == .init(kind: .app, name: "Big"))
+        #expect(origin(nil) == .init(kind: .system, name: "系統"))
+    }
+
+    // spectra-scenario: usage-groups / the list is read / the program that makes the list
+    @Test func `For whom a program works is read with the list`() {
+        let own = Machine.programs().first { $0.id == getpid() }
+        #expect(own != nil && own?.responsible == Machine.responsible(getpid()))
     }
 
     // spectra-scenario: usage-groups / no app is found / four answers that name no app
     @Test(arguments: [nil, 10, 99, 11] as [Int32?]) func `A helper for whom no app is found counts to the system`(answer: Int32?) {
-        let programs = [Program(id: 10, parent: 1, path: "/usr/libexec/helper", used: 0), Program(id: 11, parent: 1, path: "/usr/libexec/other", used: 0)]
-        #expect(Origins(programs, responsible: { $0 == 10 ? answer : nil }) { _ in nil }.origin(programs[0]) == .init(kind: .system, name: "系統"))
+        let programs = [Program(id: 10, parent: 1, path: "/usr/libexec/helper", used: 0, responsible: answer), Program(id: 11, parent: 1, path: "/usr/libexec/other", used: 0)]
+        #expect(Origins(programs) { _ in nil }.origin(programs[0]) == .init(kind: .system, name: "系統"))
     }
 
     // spectra-scenario: usage-groups / the answer names another app / two programs that work for a terminal
     @Test func `What a program shows itself comes before the program it works for`() {
         let programs = [Program(id: 10, parent: 1, path: "/Applications/Terminal.app/Contents/MacOS/Terminal", used: 0), Program(id: 20, parent: 1, path: "/Applications/Big.app/Contents/MacOS/Big", used: 0),
-                        Program(id: 21, parent: 20, path: "/usr/libexec/helper", used: 0), Program(id: 30, parent: 1, path: "/opt/tool", used: 0)]
-        let origins = Origins(programs, responsible: { _ in 10 }) { _ in nil }
-        #expect(origins.origin(programs[2]).name == "Big")
+                        Program(id: 21, parent: 20, path: "/usr/libexec/helper", used: 0, responsible: 10), Program(id: 30, parent: 1, path: "/opt/tool", used: 0, responsible: 10)]
+        let origins = Origins(programs) { _ in nil }
+        #expect(origins.origin(programs[2]) == .init(kind: .app, name: "Big"))
         #expect(origins.origin(programs[3]) == .init(kind: .other, name: "tool"))
     }
 
     // spectra-scenario: usage-groups / macOS is asked about a process that is not there / a number that no process has
     @Test func `Nobody is named for a process that is not there`() {
         #expect(Machine.responsible(99_999_999) == nil)
-        // The question itself works on this Mac: for the process that asks there is an answer.
-        #expect(Machine.responsible(getpid()) != nil)
+    }
+
+    /// Skipped on a Mac without the function, where nobody is named and the groups are as they were.
+    @Test(.enabled(if: dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_get_pid_responsible_for_pid") != nil))
+    func `macOS names somebody for a process that is there`() {
+        #expect((Machine.responsible(getpid()) ?? 0) > 0)
     }
 }
 
@@ -698,7 +713,7 @@ private let nobody: @Sendable (Int32) -> Int32? = { _ in nil }
 
     @Test func `A group has what its programs use`() {
         let list = [Program(id: 10, parent: 1, path: "/Applications/Film.app/Contents/MacOS/Film", used: 0), Program(id: 11, parent: 10, path: "/tmp/helper", used: 0)]
-        let film = usages(list, list, seconds: 1, busy: 0, graphics: [10: 0.25, 11: 0.5], responsible: nobody) { _ in nil }.first { $0.name == "Film" }
+        let film = usages(list, list, seconds: 1, busy: 0, graphics: [10: 0.25, 11: 0.5]) { _ in nil }.first { $0.name == "Film" }
         #expect(film?.graphics == 0.75)
     }
 

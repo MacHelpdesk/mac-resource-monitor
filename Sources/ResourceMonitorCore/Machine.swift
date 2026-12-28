@@ -29,11 +29,14 @@ public struct Program: Equatable, Sendable {
     /// Apps' extensions and services have one of their own.
     public var session: Int32 = 0
     public var stopped = false
+    /// The program that it works for, as macOS sees it: for a page of Safari that is Safari. Nil when macOS does not say.
+    public var responsible: Int32?
 
     public init(id: Int32, parent: Int32, path: String, used: Double? = nil, ended: Double = 0, memory: Double? = nil, age: Double? = nil,
-                started: UInt64 = 0, group: Int32 = 0, session: Int32 = 0, stopped: Bool = false) {
+                started: UInt64 = 0, group: Int32 = 0, session: Int32 = 0, stopped: Bool = false, responsible: Int32? = nil) {
         (self.id, self.parent, self.path, self.used, self.ended) = (id, parent, path, used, ended)
         (self.memory, self.age, self.started, self.group, self.session, self.stopped) = (memory, age, started, group, session, stopped)
+        self.responsible = responsible
     }
 
     public var name: String { path.split(separator: "/").last.map(String.init) ?? "程序 \(id)" }
@@ -93,7 +96,7 @@ public enum Machine {
                            memory: status == 0 ? Double(usage.ri_phys_footprint) : nil,
                            age: status == 0 ? Double(now - min(usage.ri_proc_start_abstime, now)) * secondsPerTick : nil,
                            started: usage.ri_proc_start_abstime, group: pid_t(info.pbsi_pgid), session: getsid(id),
-                           stopped: info.pbsi_status == UInt32(SSTOP))
+                           stopped: info.pbsi_status == UInt32(SSTOP), responsible: responsible(id))
         }
     }
 
@@ -131,9 +134,9 @@ public enum Machine {
         return path.isEmpty ? nil : path
     }
 
-    /// The program for which another one works: for a page of Safari that is Safari. No header names the function that knows
-    /// it, so it is looked up, and without it nobody is named.
-    public static func responsible(_ id: Int32) -> Int32? {
+    /// The program for which another one works. No header names the function that knows it, so it is looked up, and without
+    /// it nobody is named.
+    static func responsible(_ id: Int32) -> Int32? {
         guard let answer = responsibleFor?(id), answer > 0 else { return nil }
         return answer
     }

@@ -34,18 +34,18 @@ public struct Origins {
         public var text: String { kind == .session ? "Claude Code（\(name)）" : name }
     }
     private let byID: [Int32: Program]
-    private let responsible: (Int32) -> Int32?, folder: (Int32) -> String?
+    private let folder: (Int32) -> String?
 
-    public init(_ programs: [Program], responsible: @escaping (Int32) -> Int32?, folder: @escaping (Int32) -> String?) {
+    public init(_ programs: [Program], folder: @escaping (Int32) -> String?) {
         byID = Dictionary(programs.map { ($0.id, $0) }) { first, _ in first }
-        (self.responsible, self.folder) = (responsible, folder)
+        self.folder = folder
     }
 
     public func origin(_ program: Program) -> Origin {
         if let own = found(from: program) { return own }
         guard program.isOfSystem || program.used == nil else { return Origin(kind: .other, name: program.name) }
         // `launchd` starts the pages of a browser and the helpers of apps, so that nothing above them names the app.
-        return responsible(program.id).flatMap { byID[$0] }.flatMap(found) ?? Origin(kind: .system, name: "系統")
+        return program.responsible.flatMap { byID[$0] }.flatMap(found) ?? Origin(kind: .system, name: "系統")
     }
 
     /// The session or the app that the path of a program, or of one above it, names.
@@ -65,13 +65,12 @@ public struct Origins {
 /// What each group has used between two lists of programs, the largest first. `busy` is what all cores together did in this
 /// time: what no program of the user accounts for is work of the system, whose programs do not say how much they use.
 /// `graphics` is the part of the graphics processor that each process has used.
-public func usages(_ before: [Program], _ after: [Program], seconds: Double, busy: Double, graphics: [Int32: Double] = [:],
-                   responsible: @escaping (Int32) -> Int32?, folder: @escaping (Int32) -> String?) -> [Usage] {
+public func usages(_ before: [Program], _ after: [Program], seconds: Double, busy: Double, graphics: [Int32: Double] = [:], folder: @escaping (Int32) -> String?) -> [Usage] {
     guard seconds > 0 else { return [] }
     let used = gains(before, after)
     // Asked once for each session and not for each of its programs.
     let folders = Dictionary(uniqueKeysWithValues: Set(after.filter(\.isClaudeCode).map(\.id)).compactMap { id in folder(id).map { (id, $0) } })
-    let source = Origins(after, responsible: responsible) { folders[$0] }
+    let source = Origins(after) { folders[$0] }
     var groups: [Origins.Origin: Usage] = [.init(kind: .system, name: "系統"): Usage(kind: .system, name: "系統", cores: 0, memory: 0, programs: 0)]
     for program in after {
         let origin = source.origin(program)

@@ -25,7 +25,7 @@ enum Main {
         guard let second = Machine.counters(), let memory = Machine.memory() else { return print("讀不到這台 Mac 的用量。") }
         let programs = Machine.programs(), graphics = Machine.graphics(), seconds = Date().timeIntervalSince(start), ticks = second.ticks(since: first), busy = ticks.busy / max(ticks.busy + ticks.idle, 1) * Double(Machine.cores)
         print("CPU \(Words.cores(busy)) / \(Machine.cores) 核　GPU \(Machine.graphicsPart().map(Words.percent) ?? "–")　RAM \(Words.size(memory.held)) / \(Words.size(memory.total))")
-        for group in usages(before, programs, seconds: seconds, busy: busy, graphics: graphics.parts(since: graphicsBefore, seconds: seconds), responsible: Machine.responsible, folder: Machine.folder) where group.cores >= 0.05 || group.graphics >= 0.01 || group.kind == .claudeCode {
+        for group in usages(before, programs, seconds: seconds, busy: busy, graphics: graphics.parts(since: graphicsBefore, seconds: seconds), folder: Machine.folder) where group.cores >= 0.05 || group.graphics >= 0.01 || group.kind == .claudeCode {
             print("\(Words.cores(group.cores)) 核\tGPU \(Words.percent(group.graphics))\t\(Words.size(group.memory))\t\(group.name)")
             for part in group.parts { print("  \(Words.cores(part.cores)) 核\t\(Words.size(part.memory))\t\(part.name)") }
         }
