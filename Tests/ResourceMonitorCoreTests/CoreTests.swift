@@ -68,22 +68,27 @@ private let gigabyte = 1_073_741_824.0
 
     // spectra-scenario: usage-groups / the list is read / an answer and no answer
     @Test func `For whom a program works is read with the list`() {
-        func own(_ answer: Int32?) -> Program? { Machine.programs { _ in answer }.first { $0.id == getpid() } }
-        #expect(own(7)?.responsible == 7)
-        #expect(own(nil) != nil && own(nil)?.responsible == nil)
-        #expect(Machine.programs().first { $0.id == getpid() }?.responsible == Machine.responsible(getpid()))
+        let asked = Machine.programs { $0 == getpid() ? 7 : nil }
+        #expect(asked.filter { $0.responsible != nil }.map(\.id) == [getpid()])
+        #expect(asked.first { $0.id == getpid() }?.responsible == 7)
+        let own = Machine.programs().first { $0.id == getpid() }
+        #expect(own != nil && own?.responsible == Machine.responsible(getpid()))
     }
 
     // spectra-scenario: usage-groups / the number belongs to a later program / an app that started before or after the helper
     @Test func `A program that started later is not the one that a helper works for`() {
-        func origin(app: UInt64, helper: UInt64) -> String {
+        func origin(app: UInt64, helper: UInt64) -> Origins.Origin {
             let programs = [Program(id: 10, parent: 1, path: "/Applications/Big.app/Contents/MacOS/Big", used: 0, started: app),
                             Program(id: 11, parent: 1, path: "/usr/libexec/helper", used: 0, started: helper, responsible: 10)]
-            return Origins(programs) { _ in nil }.origin(programs[1]).name
+            return Origins(programs) { _ in nil }.origin(programs[1])
         }
-        #expect(origin(app: 100, helper: 200) == "Big")
-        #expect(origin(app: 200, helper: 200) == "Big")
-        #expect(origin(app: 300, helper: 200) == "系統")
+        let big = Origins.Origin(kind: .app, name: "Big")
+        #expect(origin(app: 100, helper: 200) == big)
+        #expect(origin(app: 200, helper: 200) == big)
+        #expect(origin(app: 300, helper: 200) == .init(kind: .system, name: "系統"))
+        // 0 is a start that cannot be read.
+        #expect(origin(app: 300, helper: 0) == big)
+        #expect(origin(app: 0, helper: 200) == big)
     }
 
     // spectra-scenario: usage-groups / neither an app nor a session is found / four answers that lead to neither

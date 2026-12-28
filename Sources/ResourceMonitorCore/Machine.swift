@@ -23,7 +23,8 @@ public struct Program: Equatable, Sendable {
     public var memory: Double?
     /// Seconds since it was started, without those the Mac slept.
     public var age: Double?
-    /// When it was started, as the system counts. With the number of the process it tells one program from a later one.
+    /// When it was started, as the system counts, and 0 when that cannot be read. With the number of the process it tells one
+    /// program from a later one.
     public var started: UInt64 = 0
     public var group: Int32 = 0
     /// Apps' extensions and services have one of their own.
