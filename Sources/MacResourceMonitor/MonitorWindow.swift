@@ -138,23 +138,26 @@ private struct UsageSection: View {
     }
 }
 
+/// A number and its bar are one group: they are close to each other, and far from the next group. The bar comes after the
+/// number, as the numbers end at one line, and so the distance is the same for short and long ones.
 private enum Column {
-    static let bar: CGFloat = 40, cores: CGFloat = 52, graphics: CGFloat = 40, memory: CGFloat = 66, spacing: CGFloat = 8
+    static let bar: CGFloat = 40, cores: CGFloat = 48, graphics: CGFloat = 38, memory: CGFloat = 60
+    static let inside: CGFloat = 6, between: CGFloat = 20
 }
 
 private struct UsageHeader: View {
     @Binding var order: Order
 
     var body: some View {
-        HStack(spacing: Column.spacing) {
+        HStack(spacing: Column.between) {
             Text(title).help("綜合：CPU、GPU 或 RAM，用得最多的那一種佔整台 Mac 的比例")
-            Spacer(minLength: 4)
+            Spacer(minLength: 0)
             InOrder {
-                ColumnButton(title: "CPU", column: .cores, width: Column.bar + Column.spacing + Column.cores, order: $order)
+                ColumnButton(title: "CPU", column: .cores, width: Column.cores, order: $order)
             } graphics: {
-                ColumnButton(title: "GPU", column: .graphics, width: Column.bar + Column.spacing + Column.graphics, order: $order)
+                ColumnButton(title: "GPU", column: .graphics, width: Column.graphics, order: $order)
             } memory: {
-                ColumnButton(title: "RAM", column: .memory, width: Column.bar + Column.spacing + Column.memory, order: $order)
+                ColumnButton(title: "RAM", column: .memory, width: Column.memory, order: $order)
             }
         }
         .font(.callout)
@@ -174,18 +177,18 @@ private struct UsageHeader: View {
 private struct ColumnButton: View {
     let title: String
     let column: Order
+    /// Of the numbers below, at whose end the title ends too.
     let width: CGFloat
     @Binding var order: Order
 
     var body: some View {
         let isChosen = order == column
         Button { order = order.choosing(column) } label: {
-            HStack(spacing: 3) {
-                Text(title).fontWeight(isChosen ? .semibold : .regular)
-                Image(systemName: isChosen ? "chevron.down" : "chevron.up.chevron.down").font(.caption2)
+            HStack(spacing: Column.inside) {
+                Text(title).fontWeight(isChosen ? .semibold : .regular).frame(width: width, alignment: .trailing)
+                Image(systemName: isChosen ? "chevron.down" : "chevron.up.chevron.down").font(.caption2).frame(width: Column.bar, alignment: .leading)
             }
             .foregroundStyle(isChosen ? .primary : .secondary)
-            .frame(width: width, alignment: .trailing)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -229,24 +232,39 @@ private struct UsageRow: View {
     var indent: CGFloat = 0
 
     var body: some View {
-        HStack(spacing: Column.spacing) {
-            if let open { Image(systemName: "chevron.right").rotationEffect(.degrees(open ? 90 : 0)).font(.caption).foregroundStyle(.secondary) }
-            Text(name).lineLimit(1).truncationMode(.middle).padding(.leading, indent)
-            Spacer(minLength: 4)
+        HStack(spacing: Column.between) {
+            HStack(spacing: Column.inside) {
+                if let open { Image(systemName: "chevron.right").rotationEffect(.degrees(open ? 90 : 0)).font(.caption).foregroundStyle(.secondary) }
+                Text(name).lineLimit(1).truncationMode(.middle).padding(.leading, indent)
+            }
+            Spacer(minLength: 0)
             // All are parts of the whole Mac, so that their lengths can be compared.
             InOrder {
-                PartBar(part: cores / Double(Machine.cores), color: .processor)
-                Text("\(Words.cores(cores)) 核").monospacedDigit().frame(width: Column.cores, alignment: .trailing)
+                UsageCell(text: "\(Words.cores(cores)) 核", isNothing: cores < 0.05, part: cores / Double(Machine.cores), color: .processor, width: Column.cores)
             } graphics: {
-                PartBar(part: graphics, color: .graphics)
-                Text(Words.percent(graphics)).monospacedDigit().frame(width: Column.graphics, alignment: .trailing)
+                UsageCell(text: Words.percent(graphics), isNothing: graphics < 0.005, part: graphics, color: .graphics, width: Column.graphics)
             } memory: {
-                PartBar(part: memory / total, color: .memory)
-                Text(Words.size(memory)).monospacedDigit().frame(width: Column.memory, alignment: .trailing)
+                UsageCell(text: Words.size(memory), isNothing: false, part: memory / total, color: .memory, width: Column.memory)
             }
         }
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
+    }
+}
+
+private struct UsageCell: View {
+    let text: String
+    /// It reads as zero. Paler, so that what is used stands out.
+    let isNothing: Bool
+    let part: Double
+    let color: Color
+    let width: CGFloat
+
+    var body: some View {
+        HStack(spacing: Column.inside) {
+            Text(text).monospacedDigit().foregroundStyle(isNothing ? AnyShapeStyle(.secondary) : AnyShapeStyle(.foreground)).lineLimit(1).frame(width: width, alignment: .trailing)
+            PartBar(part: part, color: color)
+        }
     }
 }
 
@@ -418,7 +436,7 @@ private struct ChosenMinute: View {
     }
 
     private func uses(_ minute: Minute) -> String {
-        let all = ["CPU \(Words.cores(minute.cores)) 核", minute.graphics.map { "GPU \(Words.percent($0))" }, "RAM \(Words.size(minute.held))"].compactMap(\.self)
+        let all = ["CPU \(Words.cores(minute.cores)) 核", minute.graphics.map { "GPU \(Words.percent($0))" }, "RAM 用了 \(Words.size(minute.held))"].compactMap(\.self)
         return (memoryFirst ? all.reversed() : all).joined(separator: "，")
     }
 }
