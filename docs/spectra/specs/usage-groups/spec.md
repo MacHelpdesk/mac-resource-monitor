@@ -10,6 +10,19 @@ The list, the order, the record of each minute and the question about memory all
 
 A program that comes with macOS, or whose use cannot be read, and that has no app and no session of Claude Code in its own path or above it, SHALL count to the app or the session that is found in the path of the program it works for, or above that one.
 
+For whom a program works SHALL be read in the same pass as its path and its use, and SHALL NOT be asked again when the groups are made.
+
+#### Scenario: the list is read
+
+- **WHEN** the list of programs is read
+- **THEN** each program in it carries the program it works for, or nothing when macOS does not say
+
+##### Example: the program that makes the list
+
+- **GIVEN** the program that reads the list
+- **WHEN** it looks for itself in the list
+- **THEN** the program it works for is the one that macOS names when it is asked directly
+
 #### Scenario: launchd started the helper
 
 - **WHEN** the helper has no parent but `launchd`, and macOS names the program it works for
@@ -26,11 +39,12 @@ A program that comes with macOS, or whose use cannot be read, and that has no ap
 - **WHEN** the program that the helper works for has no app in its own path, but one is above it
 - **THEN** the helper counts to the app or the session above that program
 
-##### Example: a tool below a session of Claude Code
+##### Example: two tools with somebody above them
 
-- **GIVEN** a session of Claude Code in the folder `/work/alpha`, a shell `/bin/zsh` below it, and a program in `/usr/libexec/` with the parent 1 that works for the shell
-- **WHEN** the origin of that program is asked for
-- **THEN** it is the session "alpha"
+| A program in `/usr/libexec/` with the parent 1 works for | Origin |
+| --- | --- |
+| the shell `/bin/zsh` below a session of Claude Code in the folder `/work/alpha` | the session "alpha" |
+| the shell `/bin/zsh` below the app "Big" | the app "Big" |
 
 #### Scenario: the use of the program cannot be read
 
@@ -47,7 +61,7 @@ A program that comes with macOS, or whose use cannot be read, and that has no ap
 ---
 ### Requirement: Without an app to name, a program of macOS counts to the system
 
-A program that comes with macOS, or whose use cannot be read, SHALL count to the group "系統" when macOS does not name the program it works for, or when no app and no session is found from there.
+A program that comes with macOS, or whose use cannot be read, and that has no app and no session in its own path or above it, SHALL count to the group "系統" when macOS does not name the program it works for, or when no app and no session is found from there.
 
 #### Scenario: no app is found
 
@@ -77,11 +91,11 @@ A program that comes with macOS, or whose use cannot be read, SHALL count to the
 ---
 ### Requirement: What the program itself shows comes first
 
-The app or the session in the path of a program or above it SHALL win over the program it works for. A program that does not come with macOS and has neither SHALL keep its own name.
+The app or the session in the path of a program or above it SHALL win over the program it works for. A program that does not come with macOS, whose use can be read, and that has neither SHALL keep its own name, and the program it works for is not used.
 
 #### Scenario: the answer names another app
 
-- **WHEN** a program has an app above it, or is a command of the user, and macOS names another app
+- **WHEN** a program has an app above it, or is a command of the user whose use can be read, and macOS names another app
 - **THEN** the answer is not used
 
 ##### Example: two programs that work for a terminal
