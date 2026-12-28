@@ -21,11 +21,23 @@ public struct Residents: Sendable {
         public var kind: Kind
         public var name: String
         public var ids: [Int32]
-        /// Of all these copies.
+        /// Of all these copies, with what they started.
         public var memory: Double
+        /// Known only once it was measured.
+        public var cores = 0.0
 
         /// By this it is remembered that it was told. Programs of the same name in other places are others.
         public var key: String
+
+        /// With what the copies use now. That changes all the time, while who runs twice is looked for once a minute.
+        public func measured(_ programs: [Program], before: [Program], seconds: Double) -> Finding {
+            let byID = Dictionary(programs.map { ($0.id, $0) }) { first, _ in first }, children = Dictionary(grouping: programs, by: \.parent)
+            let all = ids.compactMap { byID[$0] }.flatMap { tree($0, children) }, used = seconds > 0 ? gains(before, programs) : [:]
+            var new = self
+            new.memory = all.reduce(0) { $0 + ($1.memory ?? 0) }
+            new.cores = seconds > 0 ? all.reduce(0) { $0 + (used[$1.id] ?? 0) } / seconds : 0
+            return new
+        }
     }
 
     public var sessions = 0
@@ -62,15 +74,7 @@ public struct Residents: Sendable {
             }
             return (program, line)
         }
-        func tree(_ top: Program) -> [Program] {
-            var all = [top], index = 0, seen: Set = [top.id]
-            while index < all.count {
-                all += (children[all[index].id] ?? []).filter { !$0.isClaudeCode && seen.insert($0.id).inserted }
-                index += 1
-            }
-            return all
-        }
-        func memory(_ ids: [Int32]) -> Double { ids.compactMap { byID[$0] }.flatMap(tree).reduce(0) { $0 + ($1.memory ?? 0) } }
+        func memory(_ ids: [Int32]) -> Double { ids.compactMap { byID[$0] }.flatMap { tree($0, children) }.reduce(0) { $0 + ($1.memory ?? 0) } }
 
         var byName: [String: Server] = [:], held: Set<Copy> = []
         var twice: [String: (name: String, sessions: Set<Int32>, ids: [Int32])] = [:]
@@ -82,7 +86,7 @@ public struct Residents: Sendable {
                 // A script that started Claude Code: that is another session.
                 if inner.isClaudeCode { continue }
                 keeps = true
-                let name = serverName(path, line ?? []), all = tree(program)
+                let name = serverName(path, line ?? []), all = tree(program, children)
                 var server = byName[name] ?? Server(name: name)
                 server.copies += 1
                 server.programs += all.count
@@ -116,6 +120,16 @@ public struct Residents: Sendable {
             + left.map { Finding(kind: .left, name: $1.name, ids: $1.ids.sorted(), memory: memory($1.ids), key: $0) }
             .sorted { ($0.name, $0.key) < ($1.name, $1.key) }
     }
+}
+
+/// A program and all that it started, but no other session of Claude Code.
+private func tree(_ top: Program, _ children: [Int32: [Program]]) -> [Program] {
+    var all = [top], index = 0, seen: Set = [top.id]
+    while index < all.count {
+        all += (children[all[index].id] ?? []).filter { !$0.isClaudeCode && seen.insert($0.id).inserted }
+        index += 1
+    }
+    return all
 }
 
 private let shells: Set = ["sh", "bash", "zsh", "dash"]

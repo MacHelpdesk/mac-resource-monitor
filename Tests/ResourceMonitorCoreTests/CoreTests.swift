@@ -70,6 +70,57 @@ private let gigabyte = 1_073_741_824.0
     }
 }
 
+@Suite struct MemoryLineTests {
+    private func minutes(_ held: [Double], from start: Double = 0) -> [Minute] {
+        held.enumerated().map { Minute(time: Date(timeIntervalSinceReferenceDate: start + Double($0) * 60), cores: 1, held: $1, usages: []) }
+    }
+
+    @Test func `Small ups and downs are smoothed, and a level stays where it is`() throws {
+        let line = try #require(memoryLines(minutes((0..<60).map { 80 + ($0 % 2 == 0 ? 1 : -1) })).first)
+        #expect(line.count == 60 && line.allSatisfy { abs($0.held - 80) < 0.6 })
+        #expect(memoryLines(minutes(Array(repeating: 70, count: 9))).first?.allSatisfy { abs($0.held - 70) < 1e-9 } == true)
+    }
+
+    /// That memory is gone within minutes is what the line is for.
+    @Test func `A step stays a step`() throws {
+        let line = try #require(memoryLines(minutes(Array(repeating: 100, count: 30) + Array(repeating: 60, count: 30))).first)
+        #expect(line[24].held > 99 && line[35].held < 61)
+    }
+
+    @Test func `Nothing goes across a time without a record`() {
+        let lines = memoryLines(minutes([100, 100, 100]) + minutes([20, 20, 20], from: 3_600) + minutes([50], from: 9_000))
+        #expect(lines.map(\.count) == [3, 3, 2])
+        #expect(lines[0].allSatisfy { abs($0.held - 100) < 1e-9 } && lines[1].allSatisfy { abs($0.held - 20) < 1e-9 } && lines[2].allSatisfy { $0.held == 50 })
+    }
+}
+
+@Suite struct OrderTests {
+    private func usage(_ name: String, _ cores: Double, _ memory: Double) -> Usage { Usage(kind: .app, name: name, cores: cores, memory: memory, programs: 1) }
+    private func names(_ order: Order, limit: Int = 8) -> [String] {
+        // Of 10 cores and 100 GB.
+        let all = [usage("both", 3, 30), usage("busy", 5, 1), usage("large", 0, 40), usage("light", 0.06, 0.1), usage("idle", 0, 0.2)]
+        return ranked(all, by: order, cores: 10, memory: 100, limit: limit).shown.map(\.name)
+    }
+
+    /// The larger of the two parts counts, not their sum: the sum would put "both" first.
+    @Test func `Much of either comes first`() { #expect(names(.mixed) == ["busy", "large", "both", "light"]) }
+
+    @Test func `Each column has its own order, without those that use none of it`() {
+        #expect(names(.cores) == ["busy", "both", "light"])
+        #expect(names(.memory) == ["large", "both", "busy"])
+    }
+
+    @Test func `What is not shown is in the rest`() {
+        let all = (1...5).map { usage("\($0)", Double($0), 0) }
+        let (shown, rest) = ranked(all, by: .mixed, cores: 10, memory: 100, limit: 2)
+        #expect(shown.map(\.name) == ["5", "4"] && Set(rest.map(\.name)) == ["1", "2", "3"])
+    }
+
+    @Test func `A column that is chosen again gives the mixed order back`() {
+        #expect(Order.mixed.choosing(.memory) == .memory && Order.memory.choosing(.cores) == .cores && Order.cores.choosing(.cores) == .mixed)
+    }
+}
+
 @Suite struct ResidentTests {
     /// 27 December 2026: its file was deleted while old sessions still had it running, twice each.
     @Test func `A server that runs twice is named, also when its file is gone`() {
@@ -80,6 +131,16 @@ private let gigabyte = 1_073_741_824.0
         #expect(found.findings.map(\.kind) == [.twice(sessions: 1)])
         #expect(found.findings.map(\.memory) == [10])
         #expect(Residents([session, servers[0]]) { _ in ["/opt/bin/CheServer"] }.findings.isEmpty)
+
+        // What they use is measured anew each time, with what they started.
+        var later = servers
+        for index in later.indices { later[index].used = 1; later[index].memory = 7 }
+        var helper = servers[0]
+        (helper.id, helper.parent, helper.used, helper.memory) = (99, servers[0].id, 3, 1)
+        var helperLater = helper
+        helperLater.used = 5
+        let measured = found.findings[0].measured([session] + later + [helperLater], before: [session] + servers + [helper], seconds: 2)
+        #expect(measured.cores == 2 && measured.memory == 15 && measured.ids == found.findings[0].ids)
         // Two others whose files are gone too.
         #expect(Residents([session] + servers) { ["/opt/bin/Server\($0)"] }.findings.isEmpty)
     }

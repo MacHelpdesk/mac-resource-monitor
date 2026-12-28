@@ -26,14 +26,14 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
 
     /// Tells of what was paused, which the window asks about.
     func tell(of question: Question) {
-        let title = "已暫停「\(question.name)」，記憶體快用完了"
-        let body = "佔用 \(Words.size(question.memory))，來自 \(question.origin)。佔用的記憶體要結束才會釋放。選「繼續執行」之後，不會再暫停。"
+        let title = "已暫停「\(question.name)」，RAM 快用完了"
+        let body = "佔用 \(Words.size(question.memory))，來自 \(question.origin)。佔用的 RAM 要結束才會釋放。選「繼續執行」之後，不會再暫停。"
         Task { _ = await send(title, body, "paused", question.id, ["question": question.id]) }
     }
 
     /// Tells that hardly any memory is left. Gives back what it said.
     private func tellShort(_ judged: MemoryWatch.Judged) -> String {
-        let title = "記憶體只剩 \(Words.size(judged.left))"
+        let title = "RAM 只剩 \(Words.size(judged.left))"
         let body = "找不到是哪一個程式造成的，所以沒有暫停任何程式。佔最多的是 \(judged.largest.map { "\($0.name)（\(Words.size($0.memory))）" }.joined(separator: "、"))。"
         Task { _ = await send(title, body, "told", "short", [:]) }
         return "\(title)。\(body)"
@@ -51,10 +51,10 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
         }
         let size = Words.size(program.memory ?? 0), title: String, body: String
         if isRunaway {
-            title = "「\(program.name)」快用完記憶體了"
+            title = "「\(program.name)」快用完 RAM 了"
             body = "佔用 \(size)，來自 \(judged.origin)。它不能暫停，還在執行。"
         } else {
-            title = "「\(program.name)」佔用 \(size)，記憶體剩下不多"
+            title = "「\(program.name)」佔用 \(size)，RAM 剩下不多"
             body = "來自 \(judged.origin)。它沒有繼續快速增加，所以沒有暫停。"
         }
         let info: [String: Any] = ["id": Int(program.id), "started": String(program.started)]

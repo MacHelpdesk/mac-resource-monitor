@@ -1,0 +1,30 @@
+{
+  "originHash" : "f896730643f49632e2946424928a2a9cccdebc83e34f2461d3e39c968028a0be",
+  "pins" : [
+    {
+      "identity" : "statswiftdistributions",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/StatSwift/StatSwiftDistributions.git",
+      "state" : {
+        "revision" : "652bfbd09bba8ca8aee87caefdc94733c25d1a7e"
+      }
+    },
+    {
+      "identity" : "statswiftmatrixcore",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/StatSwift/StatSwiftMatrixCore.git",
+      "state" : {
+        "revision" : "364d0990735659bde9c37070dea9e37b31d9e329"
+      }
+    },
+    {
+      "identity" : "statswiftnonparametricregression",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/StatSwift/StatSwiftNonparametricRegression.git",
+      "state" : {
+        "revision" : "42f7c7b08a37c40e4100d21292c373e61c218bfa"
+      }
+    }
+  ],
+  "version" : 3
+}
