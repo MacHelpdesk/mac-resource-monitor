@@ -6,13 +6,18 @@ import ServiceManagement
 /// The state that the menu bar and the window show.
 @MainActor @Observable
 final class Monitor {
+    /// Of the whole Mac, for the menu bar.
     private(set) var percent: Int?
+    private(set) var graphicsPercent: Int?
+    /// To a tenth of a GB, as it is shown, so that the menu bar is drawn anew only when that changes.
+    private(set) var memory: Memory?
     private(set) var detail: Detail?
     private(set) var minutes: [Minute] = [] {
-        // Here and not in the view, which is drawn anew with each move of the pointer.
-        didSet { memoryLines = ResourceMonitorCore.memoryLines(minutes) }
+        didSet { smooth() }
     }
-    private(set) var memoryLines: [[MemoryPoint]] = []
+    private(set) var memoryLines: [[LinePoint]] = []
+    private(set) var processorLines: [[LinePoint]] = []
+    private(set) var graphicsLines: [[LinePoint]] = []
     private(set) var paused: [Paused] = []
     var questions: [Question] { ResourceMonitorCore.questions(paused) }
     /// What went wrong last, in words for the user.
@@ -26,10 +31,36 @@ final class Monitor {
     var guards: Bool = UserDefaults.standard.object(forKey: "guards") as? Bool ?? true {
         didSet { UserDefaults.standard.set(guards, forKey: "guards") }
     }
+    /// Zero: they are never deleted.
+    static let choicesOfHours = [1, 6, 12, 24, 0]
+    /// How long the records are kept. The chart follows at once, and the older ones go with the next minute: a wrong click
+    /// can still be taken back.
+    var keptHours: Int = Monitor.savedHours {
+        didSet {
+            UserDefaults.standard.set(keptHours, forKey: "keptHours")
+            (history.kept, history.archives) = (Double(shownHours) * 3600, keptHours == 0)
+            showMinutes()
+        }
+    }
+    /// What the chart shows, and what is held in memory.
+    var shownHours: Int { Self.shown(keptHours) }
+    private static func shown(_ hours: Int) -> Int { hours == 0 ? 24 : hours }
+    private static var savedHours: Int {
+        let saved = UserDefaults.standard.object(forKey: "keptHours") as? Int
+        return saved.flatMap { choicesOfHours.contains($0) ? $0 : nil } ?? 6
+    }
+    var hasArchived: Bool { !history.archived.isEmpty }
+    let folder: URL
+
+    /// The user agreed to it.
+    func deleteArchived() {
+        do { try history.deleteArchived() } catch { problem = "更早的紀錄沒有全部刪除：\(error.localizedDescription)" }
+    }
     private(set) var startsAtLogin = SMAppService.mainApp.status == .enabled
 
     /// Shows the window, as there is something to decide or to know.
     @ObservationIgnored var asks: () -> Void = {}
+    @ObservationIgnored var showsSettings: () -> Void = {}
     @ObservationIgnored private var icon = IconPlace()
     @ObservationIgnored private let sampler = Sampler()
     @ObservationIgnored private let watch = MemoryWatch()
@@ -42,7 +73,8 @@ final class Monitor {
     @ObservationIgnored private let pausedFile: URL
 
     init(folder: URL = .homeDirectory.appending(path: ".config/mac-resource-monitor")) {
-        history = History(folder.appending(path: "history.jsonl"), now: Date())
+        self.folder = folder
+        history = History(folder.appending(path: "history.jsonl"), kept: Double(Self.shown(Self.savedHours)) * 3600, archives: Self.savedHours == 0, now: Date())
         pausedFile = folder.appending(path: "paused.json")
         minutes = history.minutes
         // Those that ran on or ended while this app was not there need no decision.
@@ -56,18 +88,43 @@ final class Monitor {
         start()
     }
 
+    private func showMinutes() {
+        let first = Date() - history.kept
+        minutes = history.minutes.filter { $0.time >= first }
+    }
+
+    /// Only while somebody looks.
+    func smooth() {
+        guard viewers > 0 else { return }
+        let bandwidth = Look.shared.smoothing
+        memoryLines = smoothLines(minutes, of: \.held)
+        processorLines = pulseLines(minutes, bandwidth: bandwidth, pulse: \.processorPulse) { $0.cores / Double(Machine.cores) }
+        graphicsLines = pulseLines(minutes, bandwidth: bandwidth, pulse: \.graphicsPulse, mean: \.graphics)
+    }
+
     private func start() {
+        let pulse = sampler.pulse
         tasks = [
+            Task.detached(priority: .utility) {
+                while !Task.isCancelled {
+                    await pulse.beat()
+                    try? await Task.sleep(for: .seconds(Pulse.seconds), tolerance: .seconds(0.05))
+                }
+            },
             every(5, tolerance: 1) { monitor in
                 let part = await monitor.sampler.busyPart()
                 let percent = part.map { Int(($0 * 100).rounded()) }
                 if percent != monitor.percent { monitor.percent = percent }
+                let graphics = Machine.graphicsPart().map { Int(($0 * 100).rounded()) }
+                if graphics != monitor.graphicsPercent { monitor.graphicsPercent = graphics }
+                let step = 107_374_182.4, memory = Machine.memory().map { Memory(total: $0.total, held: ($0.held / step).rounded() * step) }
+                if memory != monitor.memory { monitor.memory = memory }
                 monitor.lookForIcon()
             },
             every(60, tolerance: 5) { monitor in
                 guard let minute = await monitor.sampler.readMinute() else { return }
                 do { try monitor.history.add(minute) } catch { monitor.problem = "用量紀錄寫不進去：\(error.localizedDescription)" }
-                monitor.minutes = monitor.history.minutes
+                monitor.showMinutes()
             },
             every(1, tolerance: 0.1) { monitor in
                 guard monitor.guards else { return }
@@ -91,6 +148,7 @@ final class Monitor {
     func opened() {
         viewers += 1
         guard viewers == 1 else { return }
+        smooth()
         window = Task { [weak self, sampler] in
             await sampler.startDetail()
             // A short first step, so that the numbers of now come soon.
@@ -109,6 +167,7 @@ final class Monitor {
         window?.cancel()
         window = nil
         detail = nil
+        (memoryLines, processorLines, graphicsLines) = ([], [], [])
         problem = nil
         warning = nil
     }
@@ -134,13 +193,21 @@ final class Monitor {
     }
 
     func setStartsAtLogin(_ on: Bool) {
+        problem = nil
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
         } catch {
             problem = "登入時啟動的設定沒有改成：\(error.localizedDescription)"
         }
-        startsAtLogin = SMAppService.mainApp.status == .enabled
+        // Turned off there, an app cannot turn it on by itself.
+        if on, SMAppService.mainApp.status == .requiresApproval {
+            problem = "macOS 不允許這個 App 在登入時啟動。請在「系統設定」的「登入項目」把它打開。"
+            SMAppService.openSystemSettingsLoginItems()
+        }
+        readStartsAtLogin()
     }
+
+    func readStartsAtLogin() { startsAtLogin = SMAppService.mainApp.status == .enabled }
 
     // MARK: Paused programs
 

@@ -7,12 +7,19 @@ public struct Usage: Equatable, Sendable, Identifiable {
     public var name: String
     public var cores: Double
     public var memory: Double
+    /// The part of the time that it keeps the graphics processor busy.
+    public var graphics = 0.0
     public var programs: Int
     /// The sessions of Claude Code.
     public var parts: [Usage] = []
     /// The whole path of the folder of a session. Two folders can have one name.
     public var place = ""
     public var id: String { "\(kind.rawValue) \(name) \(place)" }
+
+    public init(kind: Kind, name: String, cores: Double, memory: Double, graphics: Double = 0, programs: Int, parts: [Usage] = [], place: String = "") {
+        (self.kind, self.name, self.cores, self.memory, self.graphics) = (kind, name, cores, memory, graphics)
+        (self.programs, self.parts, self.place) = (programs, parts, place)
+    }
 }
 
 /// Where a program comes from: the nearest Claude Code above it, else the outermost app, else the system, else itself.
@@ -49,7 +56,8 @@ public struct Origins {
 
 /// What each group has used between two lists of programs, the largest first. `busy` is what all cores together did in this
 /// time: what no program of the user accounts for is work of the system, whose programs do not say how much they use.
-public func usages(_ before: [Program], _ after: [Program], seconds: Double, busy: Double, folder: @escaping (Int32) -> String?) -> [Usage] {
+/// `graphics` is the part of the graphics processor that each process has used.
+public func usages(_ before: [Program], _ after: [Program], seconds: Double, busy: Double, graphics: [Int32: Double] = [:], folder: @escaping (Int32) -> String?) -> [Usage] {
     guard seconds > 0 else { return [] }
     let used = gains(before, after)
     // Asked once for each session and not for each of its programs.
@@ -61,6 +69,7 @@ public func usages(_ before: [Program], _ after: [Program], seconds: Double, bus
         var group = groups[origin] ?? Usage(kind: origin.kind, name: origin.name, cores: 0, memory: 0, programs: 0, place: origin.place)
         group.cores += (used[program.id] ?? 0) / seconds
         group.memory += program.memory ?? 0
+        group.graphics += graphics[program.id] ?? 0
         group.programs += 1
         groups[origin] = group
     }
@@ -77,7 +86,7 @@ public func usages(_ before: [Program], _ after: [Program], seconds: Double, bus
     var all = groups.values.filter { $0.kind != .session }
     if !sessions.isEmpty {
         all.append(Usage(kind: .claudeCode, name: "Claude Code", cores: sessions.reduce(0) { $0 + $1.cores },
-                         memory: sessions.reduce(0) { $0 + $1.memory }, programs: sessions.reduce(0) { $0 + $1.programs }, parts: sessions))
+                         memory: sessions.reduce(0) { $0 + $1.memory }, graphics: sessions.reduce(0) { $0 + $1.graphics }, programs: sessions.reduce(0) { $0 + $1.programs }, parts: sessions))
     }
     return all.sorted(by: order)
 }

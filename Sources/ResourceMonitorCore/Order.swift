@@ -1,8 +1,8 @@
 /// By what the groups are sorted.
 public enum Order: String, Sendable {
-    /// By the processor or the memory, whichever the group uses the larger part of.
+    /// By the processor, the graphics processor or the memory, whichever the group uses the largest part of.
     case mixed
-    case cores, memory
+    case cores, graphics, memory
 
     /// A column that is chosen again gives the mixed order back.
     public func choosing(_ column: Order) -> Order { self == column ? .mixed : column }
@@ -15,9 +15,11 @@ public func ranked(_ usages: [Usage], by order: Order, cores: Double, memory: Do
     func part(_ one: Usage) -> Double {
         // Less than this is not worth a line.
         let ofCores = one.cores >= 0.05 ? one.cores / cores : 0, ofMemory = one.memory >= memory * 0.005 ? one.memory / memory : 0
+        let ofGraphics = one.graphics >= 0.01 ? one.graphics : 0
         return switch order {
-        case .mixed: max(ofCores, ofMemory)
+        case .mixed: max(ofCores, ofMemory, ofGraphics)
         case .cores: ofCores
+        case .graphics: ofGraphics
         case .memory: ofMemory
         }
     }
