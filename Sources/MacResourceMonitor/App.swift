@@ -95,14 +95,17 @@ private final class Delegate: NSObject, NSApplicationDelegate {
     }
 }
 
+let defaultMenuBarSpace = 4
+
 private struct MenuBarLabel: View {
     let monitor: Monitor
     @AppStorage(.memoryFirst) private var memoryFirst = false
     @AppStorage(MemoryStyle.key) private var memoryStyle = MemoryStyle.left
+    @AppStorage(.menuBarSpace) private var space = defaultMenuBarSpace
 
     var body: some View {
         if monitor.paused.isEmpty {
-            Image(nsImage: .menuBar(processor: monitor.percent, graphics: monitor.graphicsPercent, memory: monitor.memory, style: memoryStyle, memoryFirst: memoryFirst))
+            Image(nsImage: .menuBar(processor: monitor.percent, graphics: monitor.graphicsPercent, memory: monitor.memory, style: memoryStyle, memoryFirst: memoryFirst, space: Double(space)))
                 .accessibilityLabel("CPU 用量 \(monitor.percent.map { "\($0)%" } ?? "不明")，GPU 用量 \(monitor.graphicsPercent.map { "\($0)%" } ?? "不明")，RAM \(monitor.memory.map(memoryStyle.text) ?? "不明")")
         } else {
             Label("已暫停 \(monitor.questions.count)", systemImage: "exclamationmark.triangle.fill").labelStyle(.titleAndIcon)
@@ -113,26 +116,28 @@ private struct MenuBarLabel: View {
 extension String {
     /// The setting for which of the two is on the left.
     static let memoryFirst = "memoryFirst"
+    /// The setting for the points between the numbers on the menu bar.
+    static let menuBarSpace = "menuBarSpace"
 }
 
 private extension NSImage {
     /// The numbers, each in its colour: how busy the two processors are, and the memory in the way that the user
     /// chose. The menu bar draws text in one colour only, so this is an image.
-    static func menuBar(processor: Int?, graphics: Int?, memory: Memory?, style: MemoryStyle, memoryFirst: Bool) -> NSImage {
+    static func menuBar(processor: Int?, graphics: Int?, memory: Memory?, style: MemoryStyle, memoryFirst: Bool, space: Double) -> NSImage {
         let all = [
-            MenuBarColumn(letter: "C", value: processor.map { "\($0)%" }, widest: "100%", color: .menuBarProcessor),
-            MenuBarColumn(letter: "G", value: graphics.map { "\($0)%" }, widest: "100%", color: .menuBarGraphics),
-            MenuBarColumn(letter: "R", value: memory.map(style.short), widest: style.widest(total: Double(ProcessInfo.processInfo.physicalMemory)), color: .menuBarMemory),
+            MenuBarColumn(letter: "C", value: processor.map { "\($0)%" }, usual: "00%", color: .menuBarProcessor),
+            MenuBarColumn(letter: "G", value: graphics.map { "\($0)%" }, usual: "00%", color: .menuBarGraphics),
+            MenuBarColumn(letter: "R", value: memory.map(style.short), usual: style == .percent ? "00%" : "00.0", color: .menuBarMemory),
         ]
         let columns = memoryFirst ? all.reversed() : all
         // The last one needs no space after it.
-        let width = columns.reduce(-MenuBarColumn.space) { $0 + $1.width + MenuBarColumn.space }, height = columns.map(\.height).max() ?? 0
+        let width = columns.reduce(-space) { $0 + $1.width + space }, height = columns.map(\.height).max() ?? 0
         // Drawn anew when the menu bar turns light or dark, and the colours follow.
         let image = NSImage(size: NSSize(width: width.rounded(.up), height: height.rounded(.up)), flipped: false) { _ in
             var x = 0.0
             for column in columns {
-                column.text(column.value ?? "–").draw(at: NSPoint(x: x, y: 0))
-                x += column.width + MenuBarColumn.space
+                column.fitted.draw(at: NSPoint(x: x, y: 0))
+                x += column.width + space
             }
             return true
         }
@@ -141,20 +146,27 @@ private extension NSImage {
     }
 }
 
-/// Has the width of its widest value at all times, so that nothing moves when a number gets a digit more or less.
+/// Has the same width at all times, so that nothing moves when a number gets a digit more or less. That is the width of
+/// two digits: room for the seldom 100% would be a gap most of the time. What is wider is drawn with narrower digits.
 private struct MenuBarColumn {
-    static let space = 5.0
     let letter: String
     let value: String?
-    let widest: String
+    let usual: String
     let color: NSColor
 
-    var width: Double { text(widest).size().width }
-    var height: Double { text(widest).size().height }
+    var width: Double { text(usual).size().width }
+    var height: Double { text(usual).size().height }
 
-    func text(_ value: String) -> NSAttributedString {
+    var fitted: NSAttributedString {
+        let value = value ?? "–", width = width
+        let all = [text(value), text(value, .condensed), text(value, .compressed), text(value, .compressed, size: 11), text(value, .compressed, size: 10)]
+        return all.first { $0.size().width <= width } ?? all[all.count - 1]
+    }
+
+    private func text(_ value: String, _ digits: NSFont.Width = .standard, size: Double = 12) -> NSAttributedString {
+        let font = digits == .standard ? NSFont.monospacedDigitSystemFont(ofSize: size, weight: .medium) : NSFont.systemFont(ofSize: size, weight: .medium, width: digits)
         let text = NSMutableAttributedString(string: letter, attributes: [.font: NSFont.systemFont(ofSize: 14, weight: .heavy), .foregroundColor: color, .kern: 2])
-        text.append(NSAttributedString(string: value, attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium), .foregroundColor: color]))
+        text.append(NSAttributedString(string: value, attributes: [.font: font, .foregroundColor: color]))
         return text
     }
 }

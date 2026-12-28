@@ -6,6 +6,7 @@ struct SettingsWindow: View {
     @Bindable var monitor: Monitor
     @AppStorage(.memoryFirst) private var memoryFirst = false
     @AppStorage(MemoryStyle.key) private var memoryStyle = MemoryStyle.left
+    @AppStorage(.menuBarSpace) private var space = defaultMenuBarSpace
     /// Waits for the user to agree that the older records are deleted.
     @State private var hoursToAsk: Int?
 
@@ -25,6 +26,15 @@ struct SettingsWindow: View {
                 }
                 .pickerStyle(.segmented)
                 Text("選單列和主視窗都照這兩個設定，GPU 一直在中間。「剩下」和「已用」的單位是 GB。").font(.callout).foregroundStyle(.secondary)
+            }
+            Section("選單列") {
+                LabeledContent("數字的間距") {
+                    HStack {
+                        Slider(value: Binding { Double(space) } set: { space = Int($0.rounded()) }, in: 0...12, step: 1).labelsHidden().frame(width: 180)
+                        Text("\(space) 點").monospacedDigit().frame(width: 40, alignment: .trailing)
+                        Stepper("數字的間距", value: $space, in: 0...12).labelsHidden()
+                    }
+                }
             }
             Section("紀錄") {
                 Picker("保留", selection: Binding { monitor.keptHours } set: { hours in

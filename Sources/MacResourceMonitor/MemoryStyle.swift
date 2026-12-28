@@ -24,9 +24,6 @@ enum MemoryStyle: String, CaseIterable {
         }
     }
 
-    /// The widest that `short` can get.
-    func widest(total: Double) -> String { self == .percent ? "100%" : Words.steadyGigabytes(total) }
-
     func text(_ memory: Memory) -> String {
         switch self {
         case .left: "剩 \(short(memory)) GB"
