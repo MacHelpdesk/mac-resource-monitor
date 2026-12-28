@@ -15,7 +15,7 @@ enum Main {
         Thread.sleep(forTimeInterval: 2)
         guard let second = Machine.counters(), let memory = Machine.memory() else { return print("讀不到這台 Mac 的用量。") }
         let programs = Machine.programs(), seconds = Date().timeIntervalSince(start), ticks = second.ticks(since: first), busy = ticks.busy / max(ticks.busy + ticks.idle, 1) * Double(Machine.cores)
-        print("CPU \(Words.cores(busy)) / \(Machine.cores) 核　記憶體 \(Words.size(memory.held)) / \(Words.size(memory.total))")
+        print("CPU \(Words.cores(busy)) / \(Machine.cores) 核　RAM \(Words.size(memory.held)) / \(Words.size(memory.total))")
         for group in usages(before, programs, seconds: seconds, busy: busy, folder: Machine.folder) where group.cores >= 0.05 || group.kind == .claudeCode {
             print("\(Words.cores(group.cores)) 核\t\(Words.size(group.memory))\t\(group.name)")
             for part in group.parts { print("  \(Words.cores(part.cores)) 核\t\(Words.size(part.memory))\t\(part.name)") }

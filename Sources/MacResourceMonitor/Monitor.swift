@@ -8,7 +8,11 @@ import ServiceManagement
 final class Monitor {
     private(set) var percent: Int?
     private(set) var detail: Detail?
-    private(set) var minutes: [Minute] = []
+    private(set) var minutes: [Minute] = [] {
+        // Here and not in the view, which is drawn anew with each move of the pointer.
+        didSet { memoryLines = ResourceMonitorCore.memoryLines(minutes) }
+    }
+    private(set) var memoryLines: [[MemoryPoint]] = []
     private(set) var paused: [Paused] = []
     var questions: [Question] { ResourceMonitorCore.questions(paused) }
     /// What went wrong last, in words for the user.

@@ -13,7 +13,7 @@ struct MonitorWindow: View {
             if !monitor.paused.isEmpty { PausedSection(monitor: monitor) }
             if monitor.iconIsMissing { IconSection() }
             if let warning = monitor.warning { Label(warning, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange) }
-            HistorySection(minutes: monitor.minutes)
+            HistorySection(minutes: monitor.minutes, memoryLines: monitor.memoryLines)
             if let detail = monitor.detail {
                 UsageSection(usages: detail.usages, memory: detail.memory.total)
                 if !detail.leftovers.isEmpty { LeftoverSection(leftovers: detail.leftovers) }
@@ -38,14 +38,16 @@ private struct TotalsView: View {
     let memory: Memory?
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text("CPU \(percent.map { "\($0)%" } ?? "…")").font(.title2.bold()).monospacedDigit()
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text("CPU \(percent.map { "\($0)%" } ?? "…")").font(.title2.bold())
             Text("共 \(Machine.cores) 核").foregroundStyle(.secondary)
             Spacer()
             if let memory {
-                Text("記憶體 \(Words.size(memory.held)) / \(Words.size(memory.total))").monospacedDigit().foregroundStyle(.secondary)
+                Text("RAM \(Int((memory.held / memory.total * 100).rounded()))%").font(.title2.bold())
+                Text("\(Words.gigabytes(memory.held)) / \(Words.gigabytes(memory.total)) GB").foregroundStyle(.secondary)
             }
         }
+        .monospacedDigit()
     }
 }
 
@@ -61,7 +63,7 @@ private struct PausedSection: View {
                     Text("來自 \(one.origin)，\(one.time.formatted(date: .omitted, time: .shortened)) 暫停").font(.callout).foregroundStyle(.secondary)
                     HStack {
                         Button(one.members.count > 1 ? "全部繼續" : "繼續執行") { monitor.resume(one) }.help("之後不會再暫停")
-                        Button(one.members.count > 1 ? "全部結束" : "結束", role: .destructive) { monitor.end(one) }.help("佔用的記憶體會釋放，沒有儲存的內容會遺失")
+                        Button(one.members.count > 1 ? "全部結束" : "結束", role: .destructive) { monitor.end(one) }.help("佔用的 RAM 會釋放，沒有儲存的內容會遺失")
                     }
                     .disabled(monitor.ending.contains(one.id))
                 }
@@ -124,11 +126,11 @@ private struct UsageHeader: View {
 
     var body: some View {
         HStack(spacing: Column.spacing) {
-            Text(order == .mixed ? "綜合排序" : order == .cores ? "依 CPU 排序" : "依記憶體排序")
-                .help("綜合：CPU 或記憶體，用得比較多的那一種佔整台 Mac 的比例")
+            Text(order == .mixed ? "綜合排序" : order == .cores ? "依 CPU 排序" : "依 RAM 排序")
+                .help("綜合：CPU 或 RAM，用得比較多的那一種佔整台 Mac 的比例")
             Spacer(minLength: 4)
             ColumnButton(title: "CPU", column: .cores, width: Column.bar + Column.spacing + Column.cores, order: $order)
-            ColumnButton(title: "記憶體", column: .memory, width: Column.bar + Column.spacing + Column.memory, order: $order)
+            ColumnButton(title: "RAM", column: .memory, width: Column.bar + Column.spacing + Column.memory, order: $order)
         }
         .font(.callout)
         .foregroundStyle(.secondary)
@@ -255,6 +257,7 @@ private struct TwiceSection: View {
 
 private struct HistorySection: View {
     let minutes: [Minute]
+    let memoryLines: [[MemoryPoint]]
     @State private var time: Date?
 
     var body: some View {
@@ -264,7 +267,7 @@ private struct HistorySection: View {
                 Spacer()
                 if minutes.count > 1 {
                     HistoryKey(name: "CPU（核）", color: .processor, height: 8)
-                    HistoryKey(name: "記憶體（GB）", color: .memory, height: 2)
+                    HistoryKey(name: "RAM（GB）", color: .memory, height: 2)
                 }
             }
             if minutes.count < 2 {
@@ -279,8 +282,10 @@ private struct HistorySection: View {
                             AreaMark(x: .value("時間", $0.time), y: .value("CPU", $0.cores / cores), series: .value("段", stretch[0].time), stacking: .unstacked)
                                 .foregroundStyle(Color.processor.opacity(0.5))
                         }
-                        ForEach(points(stretch)) {
-                            LineMark(x: .value("時間", $0.time), y: .value("記憶體", $0.held / memory), series: .value("段", "記憶體 \(stretch[0].time)"))
+                    }
+                    ForEach(memoryLines, id: \.first?.time) { line in
+                        ForEach(line) {
+                            LineMark(x: .value("時間", $0.time), y: .value("RAM", $0.held / memory), series: .value("段", "RAM \(line[0].time)"))
                                 .foregroundStyle(Color.memory).lineStyle(StrokeStyle(lineWidth: 2, lineJoin: .round))
                         }
                     }
@@ -288,7 +293,14 @@ private struct HistorySection: View {
                 }
                 .chartXAxis {
                     // On its own the axis names the day after midnight, which leaves no room for the time.
-                    AxisMarks(format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute())
+                    AxisMarks { mark in
+                        AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [4, 3]))
+                        // The name of a time goes to the right of its line. Next to the end there is no room for it.
+                        if let time = mark.as(Date.self), let first = minutes.first?.time, let last = minutes.last?.time,
+                           last.timeIntervalSince(time) > last.timeIntervalSince(first) * 0.1 {
+                            AxisValueLabel(format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute())
+                        }
+                    }
                 }
                 .chartYScale(domain: 0...1)
                 .chartYAxis {
@@ -347,7 +359,7 @@ private struct ChosenMinute: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(minute.map { "\($0.time.formatted(date: .omitted, time: .shortened))　\(Words.cores($0.cores)) 核，記憶體 \(Words.size($0.held))" } ?? "這段時間沒有紀錄").bold()
+            Text(minute.map { "\($0.time.formatted(date: .omitted, time: .shortened))　\(Words.cores($0.cores)) 核，RAM \(Words.size($0.held))" } ?? "這段時間沒有紀錄").bold()
             Text((minute?.top ?? []).prefix(3).map { "\($0.name) \(Words.cores($0.cores))" }.joined(separator: "、")).lineLimit(1, reservesSpace: true).foregroundStyle(.secondary)
         }
         .font(.callout)
@@ -360,7 +372,7 @@ private struct FooterView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Toggle("記憶體快用完時，暫停正在暴增的程式", isOn: $monitor.guards)
+            Toggle("RAM 快用完時，暫停正在暴增的程式", isOn: $monitor.guards)
             HStack {
                 Toggle("登入時啟動", isOn: Binding { monitor.startsAtLogin } set: { monitor.setStartsAtLogin($0) })
                 Spacer()
