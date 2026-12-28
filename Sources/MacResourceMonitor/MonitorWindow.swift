@@ -434,9 +434,14 @@ private struct ChosenMinute: View {
         .monospacedDigit()
     }
 
+    /// Each as a part of all there is.
     private func uses(_ minute: Minute) -> String {
-        let all = ["CPU \(Words.percent(minute.cores / Double(Machine.cores)))（\(Words.cores(minute.cores)) 核）", minute.graphics.map { "GPU \(Words.percent($0))" }, "RAM 用了 \(Words.size(minute.held))"].compactMap(\.self)
-        return (memoryFirst ? all.reversed() : all).joined(separator: "，")
+        let all = [
+            "CPU \(Words.cores(minute.cores)) / \(Machine.cores) 核",
+            minute.graphics.map { "GPU \(Int(($0 * 100).rounded())) / 100%" },
+            "RAM \(Words.steadyGigabytes(minute.held)) / \(Words.gigabytes(Double(ProcessInfo.processInfo.physicalMemory))) GB",
+        ].compactMap(\.self)
+        return (memoryFirst ? all.reversed() : all).joined(separator: "　")
     }
 }
 
