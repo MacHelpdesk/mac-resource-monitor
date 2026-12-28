@@ -53,6 +53,13 @@ private let nobody: @Sendable (Int32) -> Int32? = { _ in nil }
         #expect(origins.origin(programs[2]) == .init(kind: .session, name: "alpha", place: "/work/alpha"))
     }
 
+    // spectra-scenario: usage-groups / the use of the program cannot be read / a service of another user
+    @Test func `A program whose use cannot be read counts to the app it works for, or to the system`() {
+        let programs = [Program(id: 10, parent: 1, path: "/Applications/Big.app/Contents/MacOS/Big", used: 0), Program(id: 11, parent: 1, path: "/opt/service")]
+        #expect(Origins(programs, responsible: { $0 == 11 ? 10 : nil }) { _ in nil }.origin(programs[1]).name == "Big")
+        #expect(Origins(programs, responsible: nobody) { _ in nil }.origin(programs[1]).kind == .system)
+    }
+
     // spectra-scenario: usage-groups / no app is found / four answers that name no app
     @Test(arguments: [nil, 10, 99, 11] as [Int32?]) func `A helper for whom no app is found counts to the system`(answer: Int32?) {
         let programs = [Program(id: 10, parent: 1, path: "/usr/libexec/helper", used: 0), Program(id: 11, parent: 1, path: "/usr/libexec/other", used: 0)]

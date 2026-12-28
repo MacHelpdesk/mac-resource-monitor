@@ -30,6 +30,18 @@ A program that comes with macOS, or whose use cannot be read, and that has no ap
 - **WHEN** the origin of that program is asked for
 - **THEN** it is the session "alpha"
 
+#### Scenario: the use of the program cannot be read
+
+- **WHEN** a program of another user has no app in its path or above it
+- **THEN** it counts to the app it works for, and without one to "系統", wherever its file is
+
+##### Example: a service of another user
+
+| `/opt/service` with the parent 1, its use not readable, works for | Origin |
+| --- | --- |
+| the app "Big" | Big |
+| nobody | 系統 |
+
 ### Requirement: Without an app to name, a program of macOS counts to the system
 
 A program that comes with macOS, or whose use cannot be read, SHALL count to the group "系統" when macOS does not name the program it works for, or when no app and no session is found from there.
