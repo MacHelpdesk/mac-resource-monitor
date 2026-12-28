@@ -7,8 +7,10 @@ import SwiftUI
 final class Look {
     static let shared = Look()
     static let widths = 0.5...2.0
-    /// Thin, as many points are close together.
-    private static let usualWidth = 0.75
+    private static let usualWidth = 1.0
+    static let smoothings = 5.0...60.0
+    /// Of six hours, a point on the screen is 25 seconds. Much less than that is a tangle, and much more hides the peaks.
+    private static let usualSmoothing = 20.0
 
     /// As 0xRRGGBB. Nil: the usual one, which is another in the dark.
     var processor: Int? { didSet { save(processor, "colorProcessor") } }
@@ -16,6 +18,8 @@ final class Look {
     var memory: Int? { didSet { save(memory, "colorMemory") } }
     /// Of the lines in the chart.
     var width: Double { didSet { UserDefaults.standard.set(width, forKey: "lineWidth") } }
+    /// The bandwidth of the lines of the two processors, in seconds.
+    var smoothing: Double { didSet { UserDefaults.standard.set(smoothing, forKey: "smoothing") } }
 
     private init() {
         let saved = UserDefaults.standard
@@ -24,13 +28,15 @@ final class Look {
         memory = saved.object(forKey: "colorMemory") as? Int
         let width = saved.object(forKey: "lineWidth") as? Double ?? Self.usualWidth
         self.width = min(max(width, Self.widths.lowerBound), Self.widths.upperBound)
+        let smoothing = saved.object(forKey: "smoothing") as? Double ?? Self.usualSmoothing
+        self.smoothing = min(max(smoothing, Self.smoothings.lowerBound), Self.smoothings.upperBound)
     }
 
-    var isUsual: Bool { processor == nil && graphics == nil && memory == nil && width == Self.usualWidth }
+    var isUsual: Bool { processor == nil && graphics == nil && memory == nil && width == Self.usualWidth && smoothing == Self.usualSmoothing }
 
     func reset() {
         (processor, graphics, memory) = (nil, nil, nil)
-        width = Self.usualWidth
+        (width, smoothing) = (Self.usualWidth, Self.usualSmoothing)
     }
 
     private func save(_ color: Int?, _ key: String) {

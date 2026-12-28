@@ -18,7 +18,7 @@ func settingsPages(_ monitor: Monitor) -> NSTabViewController {
     }
     add("一般", "gearshape", GeneralPage(monitor: monitor))
     add("顯示", "menubar.rectangle", NumbersPage())
-    add("圖", "chart.xyaxis.line", ChartPage(look: .shared))
+    add("圖", "chart.xyaxis.line", ChartPage(look: .shared, monitor: monitor))
     add("紀錄", "clock.arrow.circlepath", RecordsPage(monitor: monitor))
     return pages
 }
@@ -70,11 +70,14 @@ private struct NumbersPage: View {
 
 private struct ChartPage: View {
     @Bindable var look: Look
+    let monitor: Monitor
 
     var body: some View {
         Form {
             Section {
                 Points("線的粗細", value: $look.width, in: Look.widths, step: 0.25)
+                Points("線的平滑", value: $look.smoothing, in: Look.smoothings, step: 5, unit: "秒")
+                Note("平滑越多，線越好讀，但短暫的滿載會變得不明顯。")
             }
             Section {
                 ColorPicker("CPU", selection: Binding { .processor } set: { look.processor = $0.hex }, supportsOpacity: false)
@@ -86,6 +89,7 @@ private struct ChartPage: View {
                 Button("恢復預設") { look.reset() }.disabled(look.isUsual)
             }
         }
+        .onChange(of: look.smoothing) { monitor.smooth() }
     }
 }
 
@@ -135,22 +139,23 @@ private struct ProblemRow: View {
     }
 }
 
-/// A slider for a number of points, and arrows for one step at a time.
+/// A slider for a number, and arrows for one step at a time.
 private struct Points: View {
     let name: String
     @Binding var value: Double
     let range: ClosedRange<Double>
     let step: Double
+    let unit: String
 
-    init(_ name: String, value: Binding<Double>, in range: ClosedRange<Double>, step: Double) {
-        (self.name, _value, self.range, self.step) = (name, value, range, step)
+    init(_ name: String, value: Binding<Double>, in range: ClosedRange<Double>, step: Double, unit: String = "點") {
+        (self.name, _value, self.range, self.step, self.unit) = (name, value, range, step, unit)
     }
 
     var body: some View {
         LabeledContent(name) {
             HStack {
                 Slider(value: $value, in: range, step: step).labelsHidden().frame(width: 150)
-                Text("\(value.formatted(.number.precision(.fractionLength(0...2)))) 點").monospacedDigit().frame(width: 52, alignment: .trailing)
+                Text("\(value.formatted(.number.precision(.fractionLength(0...2)))) \(unit)").monospacedDigit().frame(width: 52, alignment: .trailing)
                 Stepper(name, value: $value, in: range, step: step).labelsHidden()
             }
         }

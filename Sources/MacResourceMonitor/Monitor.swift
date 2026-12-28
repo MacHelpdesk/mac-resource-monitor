@@ -13,7 +13,7 @@ final class Monitor {
     private(set) var memory: Memory?
     private(set) var detail: Detail?
     private(set) var minutes: [Minute] = [] {
-        didSet { if viewers > 0 { smooth() } }
+        didSet { smooth() }
     }
     private(set) var memoryLines: [[LinePoint]] = []
     private(set) var processorLines: [[LinePoint]] = []
@@ -94,10 +94,12 @@ final class Monitor {
     }
 
     /// Only while somebody looks.
-    private func smooth() {
+    func smooth() {
+        guard viewers > 0 else { return }
+        let bandwidth = Look.shared.smoothing
         memoryLines = smoothLines(minutes, of: \.held)
-        processorLines = pulseLines(minutes, pulse: \.processorPulse) { $0.cores / Double(Machine.cores) }
-        graphicsLines = pulseLines(minutes, pulse: \.graphicsPulse, mean: \.graphics)
+        processorLines = pulseLines(minutes, bandwidth: bandwidth, pulse: \.processorPulse) { $0.cores / Double(Machine.cores) }
+        graphicsLines = pulseLines(minutes, bandwidth: bandwidth, pulse: \.graphicsPulse, mean: \.graphics)
     }
 
     private func start() {

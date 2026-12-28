@@ -672,7 +672,7 @@ private let gigabyte = 1_073_741_824.0
 
     @Test func `Ten seconds at full load stay a peak, which the mean of the minute would hide`() throws {
         let beats = Data((0..<120).map { UInt8((60..<80).contains($0) ? 100 : 20) })
-        let line = try #require(pulseLines(beating([nil, beats, nil]), pulse: \.processorPulse, mean: \.cores).first)
+        let line = try #require(pulseLines(beating([nil, beats, nil]), bandwidth: 5, pulse: \.processorPulse, mean: \.cores).first)
         let peak = try #require(line.max { $0.value < $1.value })
         #expect(peak.value > 0.7 && abs(peak.time.timeIntervalSinceReferenceDate - 35) <= 5)
         #expect(line.count == 36 && line.last?.time.timeIntervalSinceReferenceDate == 120)
@@ -680,7 +680,7 @@ private let gigabyte = 1_073_741_824.0
 
     @Test func `The line is what a Gaussian kernel gives, up to its ends`() throws {
         let beats = (0..<240).map { UInt8(($0 * 37) % 101) }
-        let line = try #require(pulseLines(beating([Data(beats[..<120]), Data(beats[120...])]), pulse: \.processorPulse, mean: \.cores).first)
+        let line = try #require(pulseLines(beating([Data(beats[..<120]), Data(beats[120...])]), bandwidth: 5, pulse: \.processorPulse, mean: \.cores).first)
         #expect(line.count == 24)
         for point in line {
             // Beat 119 is at the end of the first minute, at 0.
@@ -691,22 +691,22 @@ private let gigabyte = 1_073_741_824.0
     }
 
     @Test func `A level stays where it is, also when beats are missing`() throws {
-        let line = try #require(pulseLines(beating([113, 3, 118].map { Data(repeating: 40, count: $0) }), pulse: \.processorPulse, mean: \.cores).first)
+        let line = try #require(pulseLines(beating([113, 3, 118].map { Data(repeating: 40, count: $0) }), bandwidth: 5, pulse: \.processorPulse, mean: \.cores).first)
         #expect(line.allSatisfy { abs($0.value - 0.4) < 1e-9 })
     }
 
     @Test func `Means alone are joined by a straight line, not by steps`() throws {
         let minutes = [0.2, 0.2, 0.8, 0.8].enumerated().map { Minute(time: Date(timeIntervalSinceReferenceDate: Double($0) * 60), cores: $1, held: 1, usages: []) }
-        let line = try #require(pulseLines(minutes, pulse: \.processorPulse, mean: \.cores).first)
+        let line = try #require(pulseLines(minutes, bandwidth: 5, pulse: \.processorPulse, mean: \.cores).first)
         let middle = try #require(line.min { abs($0.time.timeIntervalSinceReferenceDate - 90) < abs($1.time.timeIntervalSinceReferenceDate - 90) })
         #expect(abs(middle.value - 0.5) < 0.01)
     }
 
     @Test func `A single minute is a line too, and a gap is none`() {
-        #expect(pulseLines(beating([nil]), pulse: \.processorPulse, mean: \.cores).map(\.count) == [12])
+        #expect(pulseLines(beating([nil]), bandwidth: 5, pulse: \.processorPulse, mean: \.cores).map(\.count) == [12])
         let all = beating(Array(repeating: Data([50]), count: 6))
-        #expect(pulseLines([all[0], all[1], all[5]], pulse: \.processorPulse, mean: \.cores).count == 2)
-        #expect(pulseLines(all, pulse: \.graphicsPulse, mean: \.graphics).isEmpty)
+        #expect(pulseLines([all[0], all[1], all[5]], bandwidth: 5, pulse: \.processorPulse, mean: \.cores).count == 2)
+        #expect(pulseLines(all, bandwidth: 5, pulse: \.graphicsPulse, mean: \.graphics).isEmpty)
     }
 
     @Test func `The beats are kept in the record`() throws {
@@ -716,13 +716,13 @@ private let gigabyte = 1_073_741_824.0
 
     @Test func `A whole day has no more points than the chart has room for, and keeps its peaks`() {
         let day = beating((0..<1_440).map { minute in Data((0..<120).map { minute == 700 && (60..<80).contains($0) ? 100 : 20 }) })
-        let points = pulseLines(day, pulse: \.processorPulse, mean: \.cores).flatMap(\.self)
+        let points = pulseLines(day, bandwidth: 5, pulse: \.processorPulse, mean: \.cores).flatMap(\.self)
         #expect(points.count <= 4_330 && points.contains { $0.value > 0.7 } && points.map(\.time) == points.map(\.time).sorted())
     }
 
     @Test func `Six hours are smoothed in no time`() {
         let all = beating((0..<360).map { minute in Data((0..<120).map { UInt8(($0 * 37 + minute) % 101) }) })
-        let took = ContinuousClock().measure { #expect(pulseLines(all, pulse: \.processorPulse, mean: \.cores).first?.count == 4_320) }
+        let took = ContinuousClock().measure { #expect(pulseLines(all, bandwidth: 5, pulse: \.processorPulse, mean: \.cores).first?.count == 4_320) }
         #expect(took < .seconds(1))
     }
 
