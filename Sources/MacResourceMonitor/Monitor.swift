@@ -9,8 +9,8 @@ final class Monitor {
     /// Of the whole Mac, for the menu bar.
     private(set) var percent: Int?
     private(set) var graphicsPercent: Int?
-    /// As the menu bar shows it, so that it is drawn anew only when that changes.
-    private(set) var memoryHeld: String?
+    /// To a tenth of a GB, as it is shown, so that the menu bar is drawn anew only when that changes.
+    private(set) var memory: Memory?
     private(set) var detail: Detail?
     private(set) var minutes: [Minute] = [] {
         // Here and not in the view, which is drawn anew with each move of the pointer.
@@ -73,8 +73,8 @@ final class Monitor {
                 if percent != monitor.percent { monitor.percent = percent }
                 let graphics = await monitor.sampler.graphicsPart().map { Int(($0 * 100).rounded()) }
                 if graphics != monitor.graphicsPercent { monitor.graphicsPercent = graphics }
-                let held = Machine.memory().map { Words.steadyGigabytes($0.held) }
-                if held != monitor.memoryHeld { monitor.memoryHeld = held }
+                let step = 107_374_182.4, memory = Machine.memory().map { Memory(total: $0.total, held: ($0.held / step).rounded() * step) }
+                if memory != monitor.memory { monitor.memory = memory }
                 monitor.lookForIcon()
             },
             every(60, tolerance: 5) { monitor in

@@ -4,6 +4,7 @@ import SwiftUI
 struct SettingsWindow: View {
     @Bindable var monitor: Monitor
     @AppStorage(.memoryFirst) private var memoryFirst = false
+    @AppStorage(MemoryStyle.key) private var memoryStyle = MemoryStyle.left
 
     var body: some View {
         Form {
@@ -16,7 +17,11 @@ struct SettingsWindow: View {
                     Text("RAM").tag(true)
                 }
                 .pickerStyle(.segmented)
-                Text("選單列和主視窗都照這個順序，GPU 一直在中間。").font(.callout).foregroundStyle(.secondary)
+                Picker("RAM 顯示", selection: $memoryStyle) {
+                    ForEach(MemoryStyle.allCases, id: \.self) { Text($0.name).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Text("選單列和主視窗都照這兩個設定，GPU 一直在中間。「剩下」和「已用」的單位是 GB。").font(.callout).foregroundStyle(.secondary)
             }
             Section("保護") {
                 Toggle("RAM 快用完時，暫停正在暴增的程式", isOn: $monitor.guards)

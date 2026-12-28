@@ -8,7 +8,7 @@ struct MonitorWindow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            TotalsView(percent: monitor.percent, graphics: monitor.graphicsPercent, memory: monitor.detail?.memory)
+            TotalsView(percent: monitor.percent, graphics: monitor.graphicsPercent, memory: monitor.memory)
             if let problem = monitor.problem { Label(problem, systemImage: "xmark.octagon").font(.callout).foregroundStyle(.red) }
             if !monitor.paused.isEmpty { PausedSection(monitor: monitor) }
             if monitor.iconIsMissing { IconSection() }
@@ -54,6 +54,7 @@ private struct TotalsView: View {
     let percent: Int?
     let graphics: Int?
     let memory: Memory?
+    @AppStorage(MemoryStyle.key) private var memoryStyle = MemoryStyle.left
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -63,8 +64,8 @@ private struct TotalsView: View {
             } graphics: {
                 Text("GPU \(graphics.map { "\($0)%" } ?? "–")").font(.title2.bold())
             } memory: {
-                Text("RAM \(memory.map { "\(Words.steadyGigabytes($0.held)) GB" } ?? "…")").font(.title2.bold())
-                if let memory { Text("剩 \(Words.steadyGigabytes(memory.available)) GB").help("共 \(Words.gigabytes(memory.total)) GB").foregroundStyle(.secondary) }
+                Text("RAM \(memory.map(memoryStyle.text) ?? "…")").font(.title2.bold())
+                if let memory { Text(memoryStyle.detail(memory)).foregroundStyle(.secondary) }
             }
         }
         .monospacedDigit()

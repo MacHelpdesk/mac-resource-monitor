@@ -89,11 +89,12 @@ private final class Delegate: NSObject, NSApplicationDelegate {
 private struct MenuBarLabel: View {
     let monitor: Monitor
     @AppStorage(.memoryFirst) private var memoryFirst = false
+    @AppStorage(MemoryStyle.key) private var memoryStyle = MemoryStyle.left
 
     var body: some View {
         if monitor.paused.isEmpty {
-            Image(nsImage: .menuBar(processor: monitor.percent, graphics: monitor.graphicsPercent, memoryHeld: monitor.memoryHeld, memoryFirst: memoryFirst))
-                .accessibilityLabel("CPU 用量 \(monitor.percent.map { "\($0)%" } ?? "不明")，GPU 用量 \(monitor.graphicsPercent.map { "\($0)%" } ?? "不明")，RAM 用了 \(monitor.memoryHeld.map { "\($0) GB" } ?? "不明")")
+            Image(nsImage: .menuBar(processor: monitor.percent, graphics: monitor.graphicsPercent, memory: monitor.memory, style: memoryStyle, memoryFirst: memoryFirst))
+                .accessibilityLabel("CPU 用量 \(monitor.percent.map { "\($0)%" } ?? "不明")，GPU 用量 \(monitor.graphicsPercent.map { "\($0)%" } ?? "不明")，RAM \(monitor.memory.map(memoryStyle.text) ?? "不明")")
         } else {
             Label("已暫停 \(monitor.questions.count)", systemImage: "exclamationmark.triangle.fill").labelStyle(.titleAndIcon)
         }
@@ -106,13 +107,13 @@ extension String {
 }
 
 private extension NSImage {
-    /// The numbers, each in its colour: how busy the two processors are, and how many GB of memory are held. Of all three,
-    /// more is busier. The menu bar draws text in one colour only, so this is an image.
-    static func menuBar(processor: Int?, graphics: Int?, memoryHeld: String?, memoryFirst: Bool) -> NSImage {
+    /// The numbers, each in its colour: how busy the two processors are, and the memory in the way that the user
+    /// chose. The menu bar draws text in one colour only, so this is an image.
+    static func menuBar(processor: Int?, graphics: Int?, memory: Memory?, style: MemoryStyle, memoryFirst: Bool) -> NSImage {
         let all = [
             MenuBarColumn(letter: "C", value: processor.map { "\($0)%" }, widest: "100%", color: .menuBarProcessor),
             MenuBarColumn(letter: "G", value: graphics.map { "\($0)%" }, widest: "100%", color: .menuBarGraphics),
-            MenuBarColumn(letter: "R", value: memoryHeld, widest: Words.steadyGigabytes(Double(ProcessInfo.processInfo.physicalMemory)), color: .menuBarMemory),
+            MenuBarColumn(letter: "R", value: memory.map(style.short), widest: style.widest(total: Double(ProcessInfo.processInfo.physicalMemory)), color: .menuBarMemory),
         ]
         let columns = memoryFirst ? all.reversed() : all
         // The last one needs no space after it.
