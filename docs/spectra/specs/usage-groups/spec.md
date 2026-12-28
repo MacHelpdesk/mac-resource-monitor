@@ -63,12 +63,12 @@ For whom a program works SHALL be read in the same pass as its path and its use,
 
 A program that comes with macOS, or whose use cannot be read, and that has no app and no session in its own path or above it, SHALL count to the group "系統" when macOS does not name the program it works for, or when no app and no session is found from there.
 
-#### Scenario: no app is found
+#### Scenario: neither an app nor a session is found
 
-- **WHEN** the answer is missing, is the program itself, is a program that is not in the list, or is a program without an app
+- **WHEN** the answer is missing, is the program itself, is a program that is not in the list, or is a program that has neither an app nor a session in its own path or above it
 - **THEN** the program counts to "系統"
 
-##### Example: four answers that name no app
+##### Example: four answers that lead to neither
 
 | Answer for a program in `/usr/libexec/` with the parent 1 | Origin |
 | --- | --- |
