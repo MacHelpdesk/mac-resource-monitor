@@ -2,6 +2,7 @@ import Charts
 import ResourceMonitorCore
 import SwiftUI
 
+/// From what matters most to what matters least: what waits for an answer, the course of the last hours, who uses it now.
 struct MonitorWindow: View {
     let monitor: Monitor
 
@@ -12,6 +13,7 @@ struct MonitorWindow: View {
             if !monitor.paused.isEmpty { PausedSection(monitor: monitor) }
             if monitor.iconIsMissing { IconSection() }
             if let warning = monitor.warning { Label(warning, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange) }
+            HistorySection(minutes: monitor.minutes)
             if let detail = monitor.detail {
                 UsageSection(usages: detail.usages, memory: detail.memory.total)
                 if !detail.leftovers.isEmpty { LeftoverSection(leftovers: detail.leftovers) }
@@ -19,12 +21,13 @@ struct MonitorWindow: View {
             } else {
                 ProgressView("正在量測").controlSize(.small).frame(maxWidth: .infinity, minHeight: 120)
             }
-            HistorySection(minutes: monitor.minutes)
             Divider()
             FooterView(monitor: monitor)
         }
         .padding(14)
         .frame(width: 440)
+        // Below the menu bar the window lets what is behind it through, which makes the text hard to read.
+        .background(Color(nsColor: .windowBackgroundColor))
         .onAppear { monitor.opened() }
         .onDisappear { monitor.closed() }
     }
@@ -89,7 +92,7 @@ private struct UsageSection: View {
     let usages: [Usage]
     let memory: Double
     @AppStorage("order") private var order = Order.mixed
-    @State private var showsSessions = true
+    @State private var showsSessions = false
 
     var body: some View {
         let (shown, rest) = ranked(usages, by: order, cores: Double(Machine.cores), memory: memory, limit: 8)
@@ -194,9 +197,9 @@ private struct UsageRow: View {
             Text(name).lineLimit(1).truncationMode(.middle).padding(.leading, indent)
             Spacer(minLength: 4)
             // Both are parts of the whole Mac, so that their lengths can be compared.
-            PartBar(part: cores / Double(Machine.cores))
+            PartBar(part: cores / Double(Machine.cores), color: .processor)
             Text("\(Words.cores(cores)) 核").monospacedDigit().frame(width: Column.cores, alignment: .trailing)
-            PartBar(part: memory / total)
+            PartBar(part: memory / total, color: .memory)
             Text(Words.size(memory)).monospacedDigit().frame(width: Column.memory, alignment: .trailing)
         }
         .contentShape(.rect)
@@ -206,11 +209,12 @@ private struct UsageRow: View {
 
 private struct PartBar: View {
     let part: Double
+    let color: Color
 
     // A `ProgressView` draws nothing and a twentieth alike.
     var body: some View {
         Rectangle().fill(.quaternary)
-            .overlay(alignment: .leading) { Rectangle().fill(.tint).frame(width: Column.bar * min(max(part, 0), 1)) }
+            .overlay(alignment: .leading) { Rectangle().fill(color).frame(width: Column.bar * min(max(part, 0), 1)) }
             .frame(width: Column.bar, height: 6)
             .clipShape(.rect(cornerRadius: 2))
             .accessibilityHidden(true)
@@ -255,21 +259,29 @@ private struct HistorySection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("最近 6 小時").font(.headline)
+            HStack(spacing: 12) {
+                Text("最近 6 小時").font(.headline)
+                Spacer()
+                if minutes.count > 1 {
+                    HistoryKey(name: "CPU（核）", color: .processor, height: 8)
+                    HistoryKey(name: "記憶體（GB）", color: .memory, height: 2)
+                }
+            }
             if minutes.count < 2 {
                 Text("每分鐘記一次，幾分鐘後這裡會有圖。").font(.callout).foregroundStyle(.secondary)
             } else {
+                // Both are drawn as parts of the whole Mac. So each axis goes from nothing to all there is, and the two can be compared.
+                let cores = Double(Machine.cores), memory = Double(ProcessInfo.processInfo.physicalMemory)
                 Chart {
-                    // Each stretch is an area of its own: a line across the time without a record would look measured.
+                    // Each stretch is a mark of its own: a line across the time without a record would look measured.
                     ForEach(stretches(minutes), id: \.first?.time) { stretch in
-                        // An area needs two points, and a record is of the minute before it.
-                        if stretch.count == 1 {
-                            AreaMark(x: .value("時間", stretch[0].time.addingTimeInterval(-60)), y: .value("核", stretch[0].cores), series: .value("段", stretch[0].time), stacking: .unstacked)
-                                .foregroundStyle(.tint.opacity(0.5))
+                        ForEach(points(stretch)) {
+                            AreaMark(x: .value("時間", $0.time), y: .value("CPU", $0.cores / cores), series: .value("段", stretch[0].time), stacking: .unstacked)
+                                .foregroundStyle(Color.processor.opacity(0.5))
                         }
-                        ForEach(stretch) {
-                            AreaMark(x: .value("時間", $0.time), y: .value("核", $0.cores), series: .value("段", stretch[0].time), stacking: .unstacked)
-                                .foregroundStyle(.tint.opacity(0.5))
+                        ForEach(points(stretch)) {
+                            LineMark(x: .value("時間", $0.time), y: .value("記憶體", $0.held / memory), series: .value("段", "記憶體 \(stretch[0].time)"))
+                                .foregroundStyle(Color.memory).lineStyle(StrokeStyle(lineWidth: 2, lineJoin: .round))
                         }
                     }
                     if let chosen { RuleMark(x: .value("時間", chosen.time)).foregroundStyle(.secondary) }
@@ -278,7 +290,16 @@ private struct HistorySection: View {
                     // On its own the axis names the day after midnight, which leaves no room for the time.
                     AxisMarks(format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute())
                 }
-                .chartYScale(domain: 0...Double(Machine.cores))
+                .chartYScale(domain: 0...1)
+                .chartYAxis {
+                    AxisMarks(position: .leading, values: [0, 0.5, 1]) { mark in
+                        AxisGridLine()
+                        AxisValueLabel { Text((mark.as(Double.self) ?? 0) * cores, format: .number) }
+                    }
+                    AxisMarks(position: .trailing, values: [0, 0.5, 1]) { mark in
+                        AxisValueLabel { Text((mark.as(Double.self) ?? 0) * memory / 1_073_741_824, format: .number.precision(.fractionLength(0...1))) }
+                    }
+                }
                 .chartXSelection(value: $time)
                 .chartOverlay { chart in
                     // A mouse chooses by pointing, without a click.
@@ -288,14 +309,35 @@ private struct HistorySection: View {
                         }
                     }
                 }
-                .frame(height: 80)
+                .frame(height: 90)
                 ChosenMinute(minute: time == nil ? minutes[minutes.count - 1] : chosen)
             }
         }
     }
 
+    /// A line needs two points, and a record is of the minute before it.
+    private func points(_ stretch: [Minute]) -> [Minute] {
+        guard stretch.count == 1, var before = stretch.first else { return stretch }
+        before.time -= 60
+        return [before] + stretch
+    }
+
     private var chosen: Minute? {
         time.flatMap { recorded(near: $0, in: minutes) }
+    }
+}
+
+private struct HistoryKey: View {
+    let name: String
+    let color: Color
+    /// As the mark looks: an area or a line.
+    let height: CGFloat
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Rectangle().fill(color.opacity(height > 2 ? 0.5 : 1)).frame(width: 12, height: height).accessibilityHidden(true)
+            Text(name).font(.caption).foregroundStyle(.secondary)
+        }
     }
 }
 
@@ -306,7 +348,7 @@ private struct ChosenMinute: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(minute.map { "\($0.time.formatted(date: .omitted, time: .shortened))　\(Words.cores($0.cores)) 核，記憶體 \(Words.size($0.held))" } ?? "這段時間沒有紀錄").bold()
-            Text((minute?.top ?? []).prefix(3).map { "\($0.name) \(Words.cores($0.cores))" }.joined(separator: "、")).lineLimit(2, reservesSpace: true).foregroundStyle(.secondary)
+            Text((minute?.top ?? []).prefix(3).map { "\($0.name) \(Words.cores($0.cores))" }.joined(separator: "、")).lineLimit(1, reservesSpace: true).foregroundStyle(.secondary)
         }
         .font(.callout)
         .monospacedDigit()
