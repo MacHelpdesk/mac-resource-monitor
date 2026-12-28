@@ -60,12 +60,16 @@ actor Sampler {
     }
 }
 
-/// Looks for a program that uses up the memory. Apart from the other numbers, so that nothing there can hold it up.
+/// Looks for a program or a job that uses up the memory. Apart from the other numbers, so that nothing there can hold it up.
 actor MemoryWatch {
     struct Judged: Sendable {
         var verdict: MemoryGuard.Verdict
         var origin: String
-        var paused: Bool
+        /// Those that were paused.
+        var paused: [Program]
+        /// Those that hold the most, when nobody in particular takes it.
+        var largest: [(name: String, memory: Double)] = []
+        var left = 0.0
     }
 
     private var guardian = MemoryGuard()
@@ -78,15 +82,39 @@ actor MemoryWatch {
         guard !verdicts.isEmpty else { return [] }
         // First the signal, and then the names: every second counts.
         let paused = verdicts.map { verdict in
-            if case .runaway(let one) = verdict { one.canBePaused && Signals.pause(one.id, started: one.started) } else { false }
+            switch verdict {
+            case .runaway(let one): one.canBePaused && Signals.pause(one.id, started: one.started) ? [one] : []
+            case .together(let job): job.members.filter { Signals.pause($0.id, started: $0.started) }
+            case .large, .short: [Program]()
+            }
         }
         let origins = Origins(programs) { Machine.folder($0) }
         // What cannot be paused would be told of again every second.
-        for (verdict, paused) in zip(verdicts, paused) where !paused {
-            if case .runaway(let one) = verdict { guardian.allow(one.id, started: one.started) }
+        for (verdict, paused) in zip(verdicts, paused) {
+            switch verdict {
+            case .runaway(let one) where paused.isEmpty: guardian.allow(one.id, started: one.started)
+            case .together(let job):
+                for one in job.members where !paused.contains(one) { guardian.allow(one.id, started: one.started) }
+            default: break
+            }
         }
-        return zip(verdicts, paused).map { Judged(verdict: $0, origin: origins.origin($0.program).text, paused: $1) }
+        return zip(verdicts, paused).map { verdict, paused in
+            switch verdict {
+            case .runaway(let one), .large(let one): return Judged(verdict: verdict, origin: origins.origin(one).text, paused: paused)
+            case .together(let job): return Judged(verdict: verdict, origin: origins.origin(job.root).text, paused: paused)
+            case .short: return Judged(verdict: verdict, origin: "", paused: [], largest: largest(programs, origins), left: memory.available)
+            }
+        }
     }
 
-    func allow(_ id: Int32, started: UInt64) { guardian.allow(id, started: started) }
+    private func largest(_ programs: [Program], _ origins: Origins) -> [(name: String, memory: Double)] {
+        let sums = programs.reduce(into: [String: Double]()) { $0[origins.origin($1).text, default: 0] += $1.memory ?? 0 }
+        return sums.sorted { $0.value > $1.value }.prefix(3).map { ($0.key, $0.value) }
+    }
+
+    /// The user lets these run on.
+    func allow(_ question: Question) {
+        for one in question.members { guardian.allow(one.id, started: one.started) }
+        if let one = question.members.first, let job = one.job, let started = one.jobStarted { guardian.allowJob(job, started: started) }
+    }
 }

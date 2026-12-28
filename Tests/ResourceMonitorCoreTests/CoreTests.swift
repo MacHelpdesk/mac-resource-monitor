@@ -116,7 +116,8 @@ private let gigabyte = 1_073_741_824.0
     }
 
     @Test func `What is small is never named, however fast`() {
-        #expect(run(rate: 2, upTo: 12, free: 13.5) == nil)
+        // That hardly any is left is told all the same.
+        #expect(run(rate: 2, upTo: 12, free: 13.5)?.2 == .short)
     }
 
     @Test func `What only holds much is told once`() {
@@ -159,7 +160,8 @@ private let gigabyte = 1_073_741_824.0
         let memory = Memory(total: total, held: 120 * gigabyte)
         var guardian = MemoryGuard(), old = program(16)
         old.age = 5_000
-        #expect(guardian.judge([old], memory, now: start) == [])
+        // Only that hardly any is left.
+        #expect(guardian.judge([old], memory, now: start) == [.short])
         #expect(guardian.judge([], memory, now: start + 2) == [])
         #expect(guardian.judge([old], memory, now: start + 4) == [])
         // One that was started since has.
@@ -172,7 +174,7 @@ private let gigabyte = 1_073_741_824.0
         let memory = Memory(total: total, held: 120 * gigabyte)
         var guardian = MemoryGuard()
         guardian.allow(100, started: 100)
-        for (second, size) in [20, 0.1, 14, 20].enumerated() { #expect(guardian.judge([program(size)], memory, now: start + Double(second)) == []) }
+        for (second, size) in [20, 0.1, 14, 20].enumerated() { #expect(guardian.judge([program(size)], memory, now: start + Double(second)) == (second == 0 ? [.short] : [])) }
     }
 
     @Test func `A list of all programs is asked for only when there is a reason`() {
@@ -202,6 +204,156 @@ private let gigabyte = 1_073_741_824.0
         #expect(!program(20, path: "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder").canBeEnded)
         #expect(!Program(id: 5, parent: 1, path: "/opt/rootd", memory: 1).canBeEnded)
         #expect(!Program(id: getpid(), parent: 1, path: "/opt/x", used: 1).canBePaused)
+    }
+}
+
+/// Many programs that one job started, each too small to be named by itself.
+@Suite struct JobTests {
+    private let start = Date(timeIntervalSinceReferenceDate: 0), total = 128 * gigabyte
+    private let claude = Program(id: 50, parent: 40, path: "/x/claude", used: 1, memory: gigabyte, started: 50)
+    private let terminal = Program(id: 40, parent: 1, path: "/Applications/Term.app/a", used: 1, memory: gigabyte, started: 40)
+
+    private func program(_ id: Int32, below parent: Int32, _ size: Double, path: String = "/opt/lean", age: Double? = nil) -> Program {
+        Program(id: id, parent: parent, path: path, used: 1, memory: size * gigabyte, age: age, started: UInt64(id))
+    }
+    private func memory(free: Double) -> Memory { Memory(total: total, held: total - free * gigabyte) }
+    /// `lake` below a session, with 18 compilers that grow together, and a server of the session that does not.
+    private func build(_ size: Double) -> [Program] {
+        [terminal, claude, program(60, below: 50, 0.1, path: "/opt/lake"), program(61, below: 50, 0.5, path: "/opt/server")] + (0..<18).map { program(100 + $0, below: 60, size) }
+    }
+    private func judge(_ guardian: inout MemoryGuard, _ programs: [Program], free: Double, _ second: Double) -> [MemoryGuard.Verdict] {
+        guardian.judge(programs, memory(free: free), now: start + second)
+    }
+    private func jobs(_ verdicts: [MemoryGuard.Verdict]) -> [Job] { verdicts.compactMap { if case .together(let job) = $0 { job } else { nil } } }
+    private func job(_ verdicts: [MemoryGuard.Verdict]) -> Job? { verdicts.count == 1 ? jobs(verdicts).first : nil }
+
+    @Test func `Compilers that use up the memory together are found, and only they`() throws {
+        var guardian = MemoryGuard()
+        #expect(judge(&guardian, build(1), free: 40, 0) == [])
+        let found = try #require(job(judge(&guardian, build(2.5), free: 13, 2)))
+        #expect(found.root.id == 60)
+        #expect(Set(found.members.map(\.id)) == Set(100..<118))
+        #expect(found.memory == 45 * gigabyte)
+    }
+
+    @Test func `While much is left they are left alone`() {
+        var guardian = MemoryGuard()
+        #expect(judge(&guardian, build(1), free: 80, 0) == [])
+        #expect(judge(&guardian, build(2.5), free: 53, 2) == [])
+    }
+
+    /// The compilers end and new ones start, as in every build. Together they hold as much as before.
+    @Test func `Programs that come and go have not grown`() {
+        var guardian = MemoryGuard()
+        for second in 0..<20 {
+            let compilers = (0..<18).map { program(Int32(100 + 18 * second) + $0, below: 60, 1.5, age: 0.5) }
+            #expect(judge(&guardian, [terminal, claude, program(60, below: 50, 0.1, path: "/opt/lake")] + compilers, free: 14 + Double(second % 2) * 0.1, Double(second)) == [])
+        }
+    }
+
+    @Test func `Two commands of one session are two jobs, and the session itself is none`() throws {
+        func programs(_ size: Double) -> [Program] {
+            [terminal, claude] + [60, 70].flatMap { root in [program(root, below: 50, 0.1, path: "/opt/make")] + (1...6).map { program(root + $0, below: root, size) } }
+        }
+        var guardian = MemoryGuard()
+        #expect(judge(&guardian, programs(1), free: 30, 0) == [])
+        let found = jobs(judge(&guardian, programs(2.4), free: 13, 2))
+        #expect(Set(found.map(\.root.id)) == [60, 70] && found.allSatisfy { $0.members.count == 6 })
+    }
+
+    @Test func `What a session inside another one does is not of the outer one`() throws {
+        func programs(_ size: Double) -> [Program] {
+            [terminal, claude, program(60, below: 50, 0.1, path: "/bin/zsh"), program(70, below: 60, 1, path: "/y/claude")]
+                + (1...8).map { program(100 + $0, below: 60, size) } + (1...8).map { program(200 + $0, below: 70, size * 0.8) }
+        }
+        var guardian = MemoryGuard()
+        _ = judge(&guardian, programs(1), free: 30, 0)
+        let found = jobs(judge(&guardian, programs(2.4), free: 11, 2))
+        #expect(found.count == 9 || found.allSatisfy { job in Set(job.members.map { $0.id / 100 }).count == 1 })
+        #expect(found.contains { $0.root.id == 60 && $0.members.count == 8 })
+    }
+
+    /// The one that grows most is too small alone, and another job grows more but holds little.
+    @Test func `A job is not missed because of a smaller one`() throws {
+        func programs(_ one: Double, _ other: Double, _ small: Double) -> [Program] {
+            [terminal, claude, program(60, below: 50, 0.1, path: "/opt/make"), program(61, below: 60, one), program(62, below: 60, other), program(63, below: 60, other),
+             program(80, below: 50, 0.1, path: "/opt/quick"), program(81, below: 80, small)]
+        }
+        var guardian = MemoryGuard()
+        _ = judge(&guardian, programs(8, 2, 0.1), free: 20, 0)
+        let found = try #require(job(judge(&guardian, programs(10, 2.1, 6), free: 12, 2)))
+        #expect(found.root.id == 60 && found.members.map(\.id) == [61, 62, 63])
+    }
+
+    @Test func `Small programs that suddenly are large have grown`() throws {
+        func programs(_ size: Double) -> [Program] { [claude, program(60, below: 50, 0.01, path: "/opt/make")] + (1...4).map { program(100 + $0, below: 60, size, age: 5_000) } }
+        var guardian = MemoryGuard()
+        _ = judge(&guardian, programs(0.005), free: 26, 0)
+        #expect(job(judge(&guardian, programs(4), free: 10, 2))?.members.count == 4)
+    }
+
+    @Test func `One that is paused is not told of as one that goes on`() {
+        func programs(_ large: Double, _ small: Double) -> [Program] { [claude, program(60, below: 50, 0.01, path: "/opt/make"), program(61, below: 60, large), program(62, below: 60, small)] }
+        var guardian = MemoryGuard()
+        _ = judge(&guardian, programs(33, 4), free: 26, 0)
+        #expect(job(judge(&guardian, programs(33.8, 4.8), free: 12, 1))?.members.map(\.id) == [61, 62])
+    }
+
+    @Test func `One that somebody else stopped does not keep the last word back`() {
+        var other = program(300, below: 1, 2, path: "/opt/debugged")
+        other.stopped = true
+        var guardian = MemoryGuard()
+        #expect(judge(&guardian, [other], free: 8, 0) == [.short])
+    }
+
+    @Test func `The answer of the user holds for what the job starts later`() {
+        var guardian = MemoryGuard()
+        _ = judge(&guardian, build(1), free: 40, 0)
+        #expect(job(judge(&guardian, build(2.5), free: 13, 2)) != nil)
+        guardian.allowJob(60, started: 60)
+        let later = build(2.5) + (0..<10).map { program(200 + $0, below: 60, 0.6, age: 1) }
+        #expect(judge(&guardian, later, free: 7, 4).allSatisfy { $0 == .short })
+    }
+
+    @Test func `What is paused already is not named again`() {
+        var guardian = MemoryGuard()
+        _ = judge(&guardian, build(1), free: 40, 0)
+        _ = judge(&guardian, build(2.5), free: 13, 2)
+        let paused = build(2.5).map { one in
+            var one = one
+            one.stopped = one.id >= 100
+            return one
+        }
+        #expect(judge(&guardian, paused, free: 12, 3) == [])
+        #expect(judge(&guardian, paused, free: 12, 4) == [])
+    }
+
+    @Test func `When nobody in particular uses it up, that is told once`() {
+        func programs(_ size: Double) -> [Program] { (0..<30).map { program(100 + $0, below: 1, size, path: "/opt/p\($0)") } }
+        var guardian = MemoryGuard()
+        #expect(judge(&guardian, programs(3), free: 20, 0) == [])
+        #expect(judge(&guardian, programs(3.3), free: 11, 2) == [.short])
+        #expect(judge(&guardian, programs(3.4), free: 8, 4) == [])
+        // After there was enough again, it is news again.
+        #expect(judge(&guardian, programs(2), free: 50, 20) == [])
+        #expect(judge(&guardian, programs(3.4), free: 8, 60) == [.short])
+    }
+
+    @Test func `Those that were paused together are asked about together`() {
+        let session = Paused(program(60, below: 50, 12, path: "/opt/duckdb"), origin: "A", time: start)
+        let root = program(60, below: 50, 0.1, path: "/opt/lake")
+        let members = (0..<3).map { Paused(program(100 + $0, below: 60, 2, path: $0 == 0 ? "/opt/cc" : "/opt/lean"), origin: "A", time: start + Double($0), job: root) }
+        let asked = questions([session] + members)
+        #expect(asked.map(\.name) == ["duckdb", "lean 等 3 個程式"])
+        #expect(asked[1].memory == 6 * gigabyte && asked[1].members == members && asked[1].time == start)
+        #expect(Set(asked.map(\.id)).count == 2)
+    }
+
+    @Test func `A list of the version before can still be read`() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "paused-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try Data(#"[{"id":7,"started":8,"name":"a","origin":"b","memory":9,"time":10}]"#.utf8).write(to: file)
+        #expect(Paused.load(file).map(\.id) == [7])
     }
 }
 
@@ -309,6 +461,30 @@ private let gigabyte = 1_073_741_824.0
         #expect(Machine.programs().first { $0.id == one.id }?.memory == size)
         #expect(size < 2.4 * gigabyte)
         #expect(await Signals.end(one.id, started: one.started))
+    }
+
+    /// Six programs of one shell take 300 MB each, as if this were a Mac of 8 GB. None of them is large enough by itself.
+    @Test func `A job is found by what its programs take together, is paused, and is ended`() async throws {
+        let process = Process()
+        process.executableURL = URL(filePath: "/bin/sh")
+        process.arguments = ["-c", "for i in 1 2 3 4 5 6; do perl -e 'my @a; for (1..30) { push @a, \"x\" x 10_000_000; select(undef, undef, undef, 0.1) } sleep 20' & done; wait"]
+        try process.run()
+        let root = process.processIdentifier
+        defer { for one in Machine.programs() where one.parent == root { kill(one.id, SIGKILL) } }
+        var guardian = MemoryGuard(), found: Job?
+        for _ in 0..<60 where found == nil {
+            let programs = Machine.programs().filter { $0.id == root || $0.parent == root }
+            let memory = Memory(total: 8 * gigabyte, held: 6 * gigabyte + programs.reduce(0) { $0 + ($1.memory ?? 0) })
+            for verdict in guardian.judge(programs, memory, now: Date()) { if case .together(let job) = verdict { found = job } }
+            if found == nil { try await Task.sleep(for: .milliseconds(200)) }
+        }
+        let job = try #require(found)
+        // On a busy Mac some have not begun yet, and are not paused for that. Three are needed to be large enough.
+        #expect(job.root.id == root && job.members.count >= 3 && job.members.allSatisfy { $0.parent == root })
+        #expect(job.members.allSatisfy { Signals.pause($0.id, started: $0.started) })
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(job.members.allSatisfy { stopped($0.id) == true } && stopped(root) == false)
+        for one in job.members { #expect(await Signals.end(one.id, started: one.started)) }
     }
 
     private func sleeper() throws -> (Process, UInt64) {

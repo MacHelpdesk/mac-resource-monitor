@@ -79,7 +79,7 @@ private struct MenuBarLabel: View {
         if monitor.paused.isEmpty {
             Label(monitor.percent.map { "\($0)%" } ?? "CPU", systemImage: "cpu").labelStyle(.titleAndIcon).monospacedDigit().accessibilityLabel("CPU 用量 \(monitor.percent ?? 0)%")
         } else {
-            Label("已暫停 \(monitor.paused.count)", systemImage: "exclamationmark.triangle.fill").labelStyle(.titleAndIcon)
+            Label("已暫停 \(monitor.questions.count)", systemImage: "exclamationmark.triangle.fill").labelStyle(.titleAndIcon)
         }
     }
 }

@@ -10,12 +10,13 @@ final class Monitor {
     private(set) var detail: Detail?
     private(set) var minutes: [Minute] = []
     private(set) var paused: [Paused] = []
+    var questions: [Question] { ResourceMonitorCore.questions(paused) }
     /// What went wrong last, in words for the user.
     private(set) var problem: String?
     /// What was told, for those who do not get notifications.
     private(set) var warning: String?
     /// These are being ended: another answer would come too late.
-    private(set) var ending: Set<Paused.ID> = []
+    private(set) var ending: Set<Question.ID> = []
     /// The menu bar has no room for the icon.
     private(set) var iconIsMissing = false
     var guards: Bool = UserDefaults.standard.object(forKey: "guards") as? Bool ?? true {
@@ -43,8 +44,8 @@ final class Monitor {
         // Those that ran on or ended while this app was not there need no decision.
         let stopped = Set(Machine.programs().filter(\.stopped).map { "\($0.id) \($0.started)" })
         paused = Paused.load(pausedFile).filter { stopped.contains("\($0.id) \($0.started)") }
-        notices.answer = { [weak self] id, started, run in
-            guard let self, let one = paused.first(where: { $0.id == id && $0.started == started }) else { return }
+        notices.answer = { [weak self] id, run in
+            guard let self, let one = questions.first(where: { $0.id == id }) else { return }
             if run { resume(one) } else { end(one) }
         }
         notices.end = { [weak self] id, started in self?.end(id, started: started) }
@@ -140,31 +141,43 @@ final class Monitor {
     // MARK: Paused programs
 
     private func take(_ judged: MemoryWatch.Judged) {
-        let program = judged.verdict.program
-        if judged.paused {
-            let one = Paused(program, origin: judged.origin, time: Date())
-            paused.append(one)
-            savePaused()
-            asks()
-            notices.tell(of: one)
-        } else {
+        guard !judged.paused.isEmpty else {
             warning = notices.tell(judged)
+            // Hardly any is left: this must be seen also when notifications are off.
+            if judged.verdict == .short { asks() }
+            return
+        }
+        let root: Program? = if case .together(let job) = judged.verdict { job.root } else { nil }
+        let new = judged.paused.map { Paused($0, origin: judged.origin, time: Date(), job: root) }
+        paused += new
+        savePaused()
+        asks()
+        if let question = questions.first(where: { $0.members.contains(new[0]) }) { notices.tell(of: question) }
+    }
+
+    func resume(_ question: Question) {
+        guard !ending.contains(question.id) else { return }
+        Task {
+            await watch.allow(question)
+            let still = question.members.filter { !Signals.resume($0.id, started: $0.started) && Machine.same($0.id, started: $0.started) }
+            remove(question, but: still)
+            if !still.isEmpty { problem = "「\(question.name)」沒有全部繼續執行。" }
         }
     }
 
-    func resume(_ one: Paused) {
-        guard !ending.contains(one.id) else { return }
+    func end(_ question: Question) {
+        guard ending.insert(question.id).inserted else { return }
         Task {
-            await watch.allow(one.id, started: one.started)
-            if Signals.resume(one.id, started: one.started) || !Machine.same(one.id, started: one.started) { remove(one) } else { problem = "「\(one.name)」沒有繼續執行。" }
-        }
-    }
-
-    func end(_ one: Paused) {
-        guard ending.insert(one.id).inserted else { return }
-        Task {
-            if await Signals.end(one.id, started: one.started) { remove(one) } else { problem = "「\(one.name)」沒有結束。" }
-            ending.remove(one.id)
+            // At once: each has two seconds to end by itself.
+            let still = await withTaskGroup(of: Paused?.self, returning: [Paused].self) { group in
+                for one in question.members { group.addTask { await Signals.end(one.id, started: one.started) ? nil : one } }
+                var still: [Paused] = []
+                for await one in group { if let one { still.append(one) } }
+                return still
+            }
+            remove(question, but: still)
+            if !still.isEmpty { problem = "「\(question.name)」沒有全部結束。" }
+            ending.remove(question.id)
         }
     }
 
@@ -172,9 +185,9 @@ final class Monitor {
         Task { if await !Signals.end(id, started: started) { problem = "程序 \(id) 沒有結束。" } }
     }
 
-    private func remove(_ one: Paused) {
-        paused.removeAll { $0 == one }
-        notices.withdraw(one)
+    private func remove(_ question: Question, but still: [Paused]) {
+        paused.removeAll { question.members.contains($0) && !still.contains($0) }
+        if !questions.contains(where: { $0.id == question.id }) { notices.withdraw(question.id) }
         savePaused()
     }
 

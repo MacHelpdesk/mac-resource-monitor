@@ -52,13 +52,13 @@ private struct PausedSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label("已暫停，等你決定", systemImage: "pause.circle.fill").font(.headline).foregroundStyle(.orange)
-            ForEach(monitor.paused) { one in
+            ForEach(monitor.questions) { one in
                 VStack(alignment: .leading, spacing: 4) {
                     Text("\(one.name)　\(Words.size(one.memory))").bold()
                     Text("來自 \(one.origin)，\(one.time.formatted(date: .omitted, time: .shortened)) 暫停").font(.callout).foregroundStyle(.secondary)
                     HStack {
-                        Button("繼續執行") { monitor.resume(one) }.help("之後不會再暫停它")
-                        Button("結束", role: .destructive) { monitor.end(one) }.help("佔用的記憶體會釋放，沒有儲存的內容會遺失")
+                        Button(one.members.count > 1 ? "全部繼續" : "繼續執行") { monitor.resume(one) }.help("之後不會再暫停")
+                        Button(one.members.count > 1 ? "全部結束" : "結束", role: .destructive) { monitor.end(one) }.help("佔用的記憶體會釋放，沒有儲存的內容會遺失")
                     }
                     .disabled(monitor.ending.contains(one.id))
                 }
