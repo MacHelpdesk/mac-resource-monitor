@@ -8,25 +8,30 @@ The list, the order, the record of each minute and the question about memory all
 
 ### Requirement: A helper of macOS counts to the app it works for
 
-A program that comes with macOS, or whose use cannot be read, and that has no app and no session of Claude Code in its own path or above it, SHALL count to the app or the session that is found in the path of the program it works for, or above that one.
+A program shows an app or a session of Claude Code when its own path, or the path of a program above it, names one. The nearest session comes before the outermost app.
 
-For whom a program works SHALL be read in the same pass as its path and its use, and SHALL NOT be asked again when the groups are made.
+A program comes with macOS when its file is in `/System/` but not in `/System/Applications/`, or in `/usr/libexec/`, `/usr/sbin/`, `/sbin/` or `/Library/Apple/`. The commands in `/usr/bin/` and `/bin/` are run by the user and are not meant.
+
+A program that shows neither an app nor a session, and that comes with macOS or whose use cannot be read, SHALL count to the app or the session that the program it works for shows.
+
+For whom a program works SHALL be read in the same pass as its path and its use, and SHALL NOT be asked again when the groups are made. The answer SHALL NOT be used when the program with that number started later than the helper: it has only taken the number over.
 
 #### Scenario: the list is read
 
 - **WHEN** the list of programs is read
 - **THEN** each program in it carries the program it works for, or nothing when macOS does not say
 
-##### Example: the program that makes the list
+##### Example: an answer and no answer
 
-- **GIVEN** the program that reads the list
-- **WHEN** it looks for itself in the list
-- **THEN** the program it works for is the one that macOS names when it is asked directly
+| macOS says that a program works for | The program in the list carries |
+| --- | --- |
+| the program 7 | the program 7 |
+| nobody | nothing |
 
 #### Scenario: launchd started the helper
 
-- **WHEN** the helper has no parent but `launchd`, and macOS names the program it works for
-- **THEN** the helper counts to the app of that program
+- **WHEN** a helper of macOS shows neither an app nor a session, and the program it works for shows an app or a session
+- **THEN** the helper counts to that app or session
 
 ##### Example: a page of a browser
 
@@ -36,8 +41,8 @@ For whom a program works SHALL be read in the same pass as its path and its use,
 
 #### Scenario: the helper works for a part of an app or of a session
 
-- **WHEN** the program that the helper works for has no app in its own path, but one is above it
-- **THEN** the helper counts to the app or the session above that program
+- **WHEN** the path of the program that the helper works for names neither an app nor a session, but the path of a program above it does
+- **THEN** the helper counts to that app or session
 
 ##### Example: two tools with somebody above them
 
@@ -48,24 +53,38 @@ For whom a program works SHALL be read in the same pass as its path and its use,
 
 #### Scenario: the use of the program cannot be read
 
-- **WHEN** a program of another user has no app in its path or above it
-- **THEN** it counts to the app it works for, and without one to "系統", wherever its file is
+- **WHEN** the use of a program cannot be read, and it shows neither an app nor a session
+- **THEN** it counts to the app or the session that the program it works for shows, and to "系統" when there is none, wherever its file is
 
 ##### Example: a service of another user
 
 | `/opt/service` with the parent 1, its use not readable, works for | Origin |
 | --- | --- |
-| the app "Big" | Big |
+| the app "Big" | the app "Big" |
+| a session of Claude Code in the folder `/work/alpha` | the session "alpha" |
 | nobody | 系統 |
+
+#### Scenario: the number belongs to a later program
+
+- **WHEN** the program that has the number in the list started later than the helper
+- **THEN** the answer is not used
+
+##### Example: an app that started before or after the helper
+
+| The helper started at 200, the app "Big" with the number it names at | Origin |
+| --- | --- |
+| 100 | the app "Big" |
+| 200 | the app "Big" |
+| 300 | 系統 |
 
 ---
 ### Requirement: Without an app to name, a program of macOS counts to the system
 
-A program that comes with macOS, or whose use cannot be read, and that has no app and no session in its own path or above it, SHALL count to the group "系統" when macOS does not name the program it works for, or when no app and no session is found from there.
+A program that shows neither an app nor a session, and that comes with macOS or whose use cannot be read, SHALL count to the group "系統" when macOS does not name the program it works for, when the answer is not used, or when the program it works for shows neither an app nor a session.
 
 #### Scenario: neither an app nor a session is found
 
-- **WHEN** the answer is missing, is the program itself, is a program that is not in the list, or is a program that has neither an app nor a session in its own path or above it
+- **WHEN** the answer is missing, is the program itself, is a program that is not in the list, or is a program that shows neither an app nor a session
 - **THEN** the program counts to "系統"
 
 ##### Example: four answers that lead to neither
@@ -91,16 +110,17 @@ A program that comes with macOS, or whose use cannot be read, and that has no ap
 ---
 ### Requirement: What the program itself shows comes first
 
-The app or the session in the path of a program or above it SHALL win over the program it works for. A program that does not come with macOS, whose use can be read, and that has neither SHALL keep its own name, and the program it works for is not used.
+The app or the session that a program shows SHALL win over the program it works for. A program that shows neither, that does not come with macOS and whose use can be read, SHALL keep its own name, and the program it works for is not used.
 
 #### Scenario: the answer names another app
 
-- **WHEN** a program has an app above it, or is a command of the user whose use can be read, and macOS names another app
+- **WHEN** macOS names another app for a program that shows an app or a session, or for a command of the user whose use can be read
 - **THEN** the answer is not used
 
-##### Example: two programs that work for a terminal
+##### Example: three programs that work for a terminal
 
 | Program | Works for | Origin |
 | --- | --- | --- |
-| in `/usr/libexec/`, below the app "Big" | the app "Terminal" | Big |
-| `/opt/tool` with the parent 1 | the app "Terminal" | tool |
+| in `/usr/libexec/`, below the app "Big" | the app "Terminal" | the app "Big" |
+| `/opt/tool` with the parent 1 | the app "Terminal" | its own name "tool" |
+| `/usr/bin/ssh` with the parent 1 | the app "Terminal" | its own name "ssh" |
