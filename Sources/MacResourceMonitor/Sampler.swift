@@ -73,7 +73,7 @@ actor Sampler {
     private static func usages(_ before: Reading, _ after: Reading) -> [Usage] {
         let seconds = after.time.timeIntervalSince(before.time)
         return ResourceMonitorCore.usages(before.programs, after.programs, seconds: seconds, busy: cores(after.counters.ticks(since: before.counters)),
-                                          graphics: after.graphics.parts(since: before.graphics, seconds: seconds)) { Machine.folder($0) }
+                                          graphics: after.graphics.parts(since: before.graphics, seconds: seconds), responsible: Machine.responsible) { Machine.folder($0) }
     }
 }
 
@@ -105,7 +105,7 @@ actor MemoryWatch {
             case .large, .short: [Program]()
             }
         }
-        let origins = Origins(programs) { Machine.folder($0) }
+        let origins = Origins(programs, responsible: Machine.responsible) { Machine.folder($0) }
         // What cannot be paused would be told of again every second.
         for (verdict, paused) in zip(verdicts, paused) {
             switch verdict {

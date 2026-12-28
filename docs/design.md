@@ -36,7 +36,13 @@ App 自己的耗用（2026-12-28，各量約一分鐘）：視窗關著時平均
 
 ## 來源
 
-往上找最近的 Claude Code，用它的工作資料夾命名；沒有就用最外層的 App；再沒有就是系統，或程式自己。
+往上找最近的 Claude Code，用它的工作資料夾命名；沒有就用最外層的 App。
+
+都沒有、而且是 macOS 的程式時，問 macOS 它替誰做事，再從那個程式照同樣的方法找。瀏覽器的網頁與 App 的輔助程序要靠這一步：它們的檔案在 `/System/` 底下，又由 `launchd` 啟動，自己看不出屬於誰。用的函式是 `responsibility_get_pid_responsible_for_pid`，沒有公開文件，所以執行時才查找；查不到就算「系統」。
+
+自己裝的指令找不到 App 時用自己的名字，不算到打開它的終端機。
+
+規則寫在 [`usage-groups`](spectra/specs/usage-groups/spec.md)。
 
 ## 排序
 
