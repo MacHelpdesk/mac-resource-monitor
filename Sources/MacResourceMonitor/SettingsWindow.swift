@@ -23,6 +23,13 @@ struct SettingsWindow: View {
                 .pickerStyle(.segmented)
                 Text("選單列和主視窗都照這兩個設定，GPU 一直在中間。「剩下」和「已用」的單位是 GB。").font(.callout).foregroundStyle(.secondary)
             }
+            Section("紀錄") {
+                Picker("保留最近", selection: $monitor.keptHours) {
+                    ForEach(Monitor.choicesOfHours, id: \.self) { Text("\($0) 小時").tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Text("圖會顯示這段時間，更早的紀錄自動刪除。改短之後，一分鐘內會刪掉多出來的，刪了就回不來。").font(.callout).foregroundStyle(.secondary)
+            }
             Section("保護") {
                 Toggle("RAM 快用完時，暫停正在暴增的程式", isOn: $monitor.guards)
                 Text("暫停後會問你要繼續還是結束，不會自己結束程式。").font(.callout).foregroundStyle(.secondary)

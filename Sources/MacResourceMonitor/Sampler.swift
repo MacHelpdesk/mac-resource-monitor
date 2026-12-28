@@ -22,8 +22,7 @@ actor Sampler {
     private var total: (counters: Counters, time: Date)?
     private var detail: Reading?
     private var minute: Reading?
-    /// How busy the graphics processor was, at each time since the last minute.
-    private var graphicsParts: [Double] = []
+    let pulse = Pulse()
     private var servers: (findings: [Residents.Finding], jobs: Set<Int32>?, time: Date)?
 
     /// The part of all cores that was busy since the last call.
@@ -33,12 +32,6 @@ actor Sampler {
         guard let total else { return nil }
         let ticks = counters.ticks(since: total.counters)
         return ticks.busy + ticks.idle > 0 ? ticks.busy / (ticks.busy + ticks.idle) : nil
-    }
-
-    func graphicsPart() -> Double? {
-        let part = Machine.graphicsPart()
-        if let part { graphicsParts.append(part) }
-        return part
     }
 
     func startDetail() { detail = nil }
@@ -58,15 +51,20 @@ actor Sampler {
                       memory: memory)
     }
 
-    func readMinute() -> Minute? {
+    func readMinute() async -> Minute? {
+        let beats = await pulse.take()
         guard let counters = Machine.counters(), let memory = Machine.memory() else { return nil }
-        let now = Reading(programs: Machine.programs(), counters: counters, graphics: Machine.graphics(), time: Date()), parts = graphicsParts
+        let now = Reading(programs: Machine.programs(), counters: counters, graphics: Machine.graphics(), time: Date())
         defer { minute = now }
-        graphicsParts = []
         // After a sleep of the Mac it would be no minute.
         guard let minute, now.time.timeIntervalSince(minute.time) < 180 else { return nil }
         let ticks = counters.ticks(since: minute.counters)
-        return Minute(time: now.time, cores: Self.cores(ticks), held: memory.held, graphics: parts.isEmpty ? nil : parts.reduce(0, +) / Double(parts.count), usages: Self.usages(minute, now))
+        // After a short sleep it is not known which part of the time the beats are from.
+        let isWhole = now.time.timeIntervalSince(minute.time) < 90
+        return Minute(time: now.time, cores: Self.cores(ticks), held: memory.held,
+                      graphics: beats.graphics.isEmpty ? nil : beats.graphics.reduce(0) { $0 + Double($1) } / Double(beats.graphics.count) / 100,
+                      processorPulse: isWhole && !beats.processor.isEmpty ? beats.processor : nil,
+                      graphicsPulse: isWhole && !beats.graphics.isEmpty ? beats.graphics : nil, usages: Self.usages(minute, now))
     }
 
     private static func cores(_ ticks: (busy: Double, idle: Double)) -> Double {

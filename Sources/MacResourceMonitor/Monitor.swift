@@ -13,10 +13,11 @@ final class Monitor {
     private(set) var memory: Memory?
     private(set) var detail: Detail?
     private(set) var minutes: [Minute] = [] {
-        // Here and not in the view, which is drawn anew with each move of the pointer.
-        didSet { memoryLines = smoothLines(minutes, of: \.held) }
+        didSet { if viewers > 0 { smooth() } }
     }
     private(set) var memoryLines: [[LinePoint]] = []
+    private(set) var processorLines: [[LinePoint]] = []
+    private(set) var graphicsLines: [[LinePoint]] = []
     private(set) var paused: [Paused] = []
     var questions: [Question] { ResourceMonitorCore.questions(paused) }
     /// What went wrong last, in words for the user.
@@ -29,6 +30,20 @@ final class Monitor {
     private(set) var iconIsMissing = false
     var guards: Bool = UserDefaults.standard.object(forKey: "guards") as? Bool ?? true {
         didSet { UserDefaults.standard.set(guards, forKey: "guards") }
+    }
+    static let choicesOfHours = [1, 6, 12, 24]
+    /// How long the records are kept. The chart follows at once, and the older ones go with the next minute: a wrong click
+    /// can still be taken back.
+    var keptHours: Int = Monitor.savedHours {
+        didSet {
+            UserDefaults.standard.set(keptHours, forKey: "keptHours")
+            history.kept = Double(keptHours) * 3600
+            showMinutes()
+        }
+    }
+    private static var savedHours: Int {
+        let saved = UserDefaults.standard.integer(forKey: "keptHours")
+        return choicesOfHours.contains(saved) ? saved : 6
     }
     private(set) var startsAtLogin = SMAppService.mainApp.status == .enabled
 
@@ -47,7 +62,7 @@ final class Monitor {
     @ObservationIgnored private let pausedFile: URL
 
     init(folder: URL = .homeDirectory.appending(path: ".config/mac-resource-monitor")) {
-        history = History(folder.appending(path: "history.jsonl"), now: Date())
+        history = History(folder.appending(path: "history.jsonl"), kept: Double(Self.savedHours) * 3600, now: Date())
         pausedFile = folder.appending(path: "paused.json")
         minutes = history.minutes
         // Those that ran on or ended while this app was not there need no decision.
@@ -61,13 +76,32 @@ final class Monitor {
         start()
     }
 
+    private func showMinutes() {
+        let first = Date() - history.kept
+        minutes = history.minutes.filter { $0.time >= first }
+    }
+
+    /// Only while somebody looks.
+    private func smooth() {
+        memoryLines = smoothLines(minutes, of: \.held)
+        processorLines = pulseLines(minutes, pulse: \.processorPulse) { $0.cores / Double(Machine.cores) }
+        graphicsLines = pulseLines(minutes, pulse: \.graphicsPulse, mean: \.graphics)
+    }
+
     private func start() {
+        let pulse = sampler.pulse
         tasks = [
+            Task.detached(priority: .utility) {
+                while !Task.isCancelled {
+                    await pulse.beat()
+                    try? await Task.sleep(for: .seconds(Pulse.seconds), tolerance: .seconds(0.05))
+                }
+            },
             every(5, tolerance: 1) { monitor in
                 let part = await monitor.sampler.busyPart()
                 let percent = part.map { Int(($0 * 100).rounded()) }
                 if percent != monitor.percent { monitor.percent = percent }
-                let graphics = await monitor.sampler.graphicsPart().map { Int(($0 * 100).rounded()) }
+                let graphics = Machine.graphicsPart().map { Int(($0 * 100).rounded()) }
                 if graphics != monitor.graphicsPercent { monitor.graphicsPercent = graphics }
                 let step = 107_374_182.4, memory = Machine.memory().map { Memory(total: $0.total, held: ($0.held / step).rounded() * step) }
                 if memory != monitor.memory { monitor.memory = memory }
@@ -76,7 +110,7 @@ final class Monitor {
             every(60, tolerance: 5) { monitor in
                 guard let minute = await monitor.sampler.readMinute() else { return }
                 do { try monitor.history.add(minute) } catch { monitor.problem = "用量紀錄寫不進去：\(error.localizedDescription)" }
-                monitor.minutes = monitor.history.minutes
+                monitor.showMinutes()
             },
             every(1, tolerance: 0.1) { monitor in
                 guard monitor.guards else { return }
@@ -100,6 +134,7 @@ final class Monitor {
     func opened() {
         viewers += 1
         guard viewers == 1 else { return }
+        smooth()
         window = Task { [weak self, sampler] in
             await sampler.startDetail()
             // A short first step, so that the numbers of now come soon.
@@ -118,6 +153,7 @@ final class Monitor {
         window?.cancel()
         window = nil
         detail = nil
+        (memoryLines, processorLines, graphicsLines) = ([], [], [])
         problem = nil
         warning = nil
     }
