@@ -22,8 +22,9 @@ public struct Usage: Equatable, Sendable, Identifiable {
     }
 }
 
-/// Where a program comes from: the nearest Claude Code above it, else the outermost app. A program of macOS that has neither
-/// comes from where the program it works for comes from, else from the system. Any other comes from itself.
+/// Where a program comes from: the nearest Claude Code above it, else the outermost app. A program that has neither, and
+/// that is of macOS or does not tell its use, comes from where the program it works for comes from, else from the system. Any
+/// other comes from itself.
 public struct Origins {
     public struct Origin: Hashable, Sendable {
         public var kind: Usage.Kind

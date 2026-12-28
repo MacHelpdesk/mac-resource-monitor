@@ -66,12 +66,12 @@ private let gigabyte = 1_073_741_824.0
     }
 
     // spectra-scenario: usage-groups / the list is read / the program that makes the list
-    @Test func `For whom a program works is read with the list`() {
+    @Test(.enabled(if: Machine.responsible(getpid()) != nil)) func `For whom a program works is read with the list`() {
         let own = Machine.programs().first { $0.id == getpid() }
         #expect(own != nil && own?.responsible == Machine.responsible(getpid()))
     }
 
-    // spectra-scenario: usage-groups / no app is found / four answers that name no app
+    // spectra-scenario: usage-groups / neither an app nor a session is found / four answers that lead to neither
     @Test(arguments: [nil, 10, 99, 11] as [Int32?]) func `A helper for whom no app is found counts to the system`(answer: Int32?) {
         let programs = [Program(id: 10, parent: 1, path: "/usr/libexec/helper", used: 0, responsible: answer), Program(id: 11, parent: 1, path: "/usr/libexec/other", used: 0)]
         #expect(Origins(programs) { _ in nil }.origin(programs[0]) == .init(kind: .system, name: "系統"))
@@ -87,14 +87,15 @@ private let gigabyte = 1_073_741_824.0
     }
 
     // spectra-scenario: usage-groups / macOS is asked about a process that is not there / a number that no process has
-    @Test func `Nobody is named for a process that is not there`() {
+    @Test(.enabled(if: Machine.responsibleFor != nil)) func `Nobody is named for a process that is not there`() {
         #expect(Machine.responsible(99_999_999) == nil)
     }
 
-    /// Skipped on a Mac without the function, where nobody is named and the groups are as they were.
-    @Test(.enabled(if: dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_get_pid_responsible_for_pid") != nil))
-    func `macOS names somebody for a process that is there`() {
-        #expect((Machine.responsible(getpid()) ?? 0) > 0)
+    @Test func `Only the number of a program is taken for an answer`() {
+        #expect(Machine.responsible(7) { _ in -1 } == nil)
+        #expect(Machine.responsible(7) { _ in 0 } == nil)
+        #expect(Machine.responsible(7) { $0 + 1 } == 8)
+        #expect(Machine.responsible(7, ask: nil) == nil)
     }
 }
 

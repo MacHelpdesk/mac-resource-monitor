@@ -136,11 +136,11 @@ public enum Machine {
 
     /// The program for which another one works. No header names the function that knows it, so it is looked up, and without
     /// it nobody is named.
-    static func responsible(_ id: Int32) -> Int32? {
-        guard let answer = responsibleFor?(id), answer > 0 else { return nil }
+    static func responsible(_ id: Int32, ask: ((pid_t) -> pid_t)? = responsibleFor) -> Int32? {
+        guard let answer = ask?(id), answer > 0 else { return nil }
         return answer
     }
-    private static let responsibleFor: (@convention(c) (pid_t) -> pid_t)? = {
+    static let responsibleFor: (@convention(c) (pid_t) -> pid_t)? = {
         // The number of `RTLD_DEFAULT`, which Swift does not know: look in all that is loaded.
         dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_get_pid_responsible_for_pid").map { unsafeBitCast($0, to: (@convention(c) (pid_t) -> pid_t).self) }
     }()
