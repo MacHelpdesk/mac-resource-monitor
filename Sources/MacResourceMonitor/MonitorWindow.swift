@@ -33,18 +33,32 @@ struct MonitorWindow: View {
     }
 }
 
+/// The two that this app is about, in the order that the user chose. It is the same everywhere.
+private struct InOrder<Processor: View, Memory: View>: View {
+    @AppStorage(.memoryFirst) private var memoryFirst = false
+    var apart = false
+    @ViewBuilder let processor: Processor
+    @ViewBuilder let memory: Memory
+
+    var body: some View {
+        if memoryFirst { memory } else { processor }
+        if apart { Spacer() }
+        if memoryFirst { processor } else { memory }
+    }
+}
+
 private struct TotalsView: View {
     let percent: Int?
     let memory: Memory?
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text("CPU \(percent.map { "\($0)%" } ?? "…")").font(.title2.bold())
-            Text("共 \(Machine.cores) 核").foregroundStyle(.secondary)
-            Spacer()
-            if let memory {
-                Text("RAM \(Int((memory.held / memory.total * 100).rounded()))%").font(.title2.bold())
-                Text("\(Words.gigabytes(memory.held)) / \(Words.gigabytes(memory.total)) GB").foregroundStyle(.secondary)
+            InOrder(apart: true) {
+                Text("CPU \(percent.map { "\($0)%" } ?? "…")").font(.title2.bold())
+                Text("共 \(Machine.cores) 核").foregroundStyle(.secondary)
+            } memory: {
+                Text("RAM \(memory.map { "\(Int(($0.held / $0.total * 100).rounded()))%" } ?? "…")").font(.title2.bold())
+                if let memory { Text("\(Words.gigabytes(memory.held)) / \(Words.gigabytes(memory.total)) GB").foregroundStyle(.secondary) }
             }
         }
         .monospacedDigit()
@@ -129,8 +143,11 @@ private struct UsageHeader: View {
             Text(order == .mixed ? "綜合排序" : order == .cores ? "依 CPU 排序" : "依 RAM 排序")
                 .help("綜合：CPU 或 RAM，用得比較多的那一種佔整台 Mac 的比例")
             Spacer(minLength: 4)
-            ColumnButton(title: "CPU", column: .cores, width: Column.bar + Column.spacing + Column.cores, order: $order)
-            ColumnButton(title: "RAM", column: .memory, width: Column.bar + Column.spacing + Column.memory, order: $order)
+            InOrder {
+                ColumnButton(title: "CPU", column: .cores, width: Column.bar + Column.spacing + Column.cores, order: $order)
+            } memory: {
+                ColumnButton(title: "RAM", column: .memory, width: Column.bar + Column.spacing + Column.memory, order: $order)
+            }
         }
         .font(.callout)
         .foregroundStyle(.secondary)
@@ -199,10 +216,13 @@ private struct UsageRow: View {
             Text(name).lineLimit(1).truncationMode(.middle).padding(.leading, indent)
             Spacer(minLength: 4)
             // Both are parts of the whole Mac, so that their lengths can be compared.
-            PartBar(part: cores / Double(Machine.cores), color: .processor)
-            Text("\(Words.cores(cores)) 核").monospacedDigit().frame(width: Column.cores, alignment: .trailing)
-            PartBar(part: memory / total, color: .memory)
-            Text(Words.size(memory)).monospacedDigit().frame(width: Column.memory, alignment: .trailing)
+            InOrder {
+                PartBar(part: cores / Double(Machine.cores), color: .processor)
+                Text("\(Words.cores(cores)) 核").monospacedDigit().frame(width: Column.cores, alignment: .trailing)
+            } memory: {
+                PartBar(part: memory / total, color: .memory)
+                Text(Words.size(memory)).monospacedDigit().frame(width: Column.memory, alignment: .trailing)
+            }
         }
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
@@ -259,6 +279,7 @@ private struct HistorySection: View {
     let minutes: [Minute]
     let memoryLines: [[MemoryPoint]]
     @State private var time: Date?
+    @AppStorage(.memoryFirst) private var memoryFirst = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -266,8 +287,7 @@ private struct HistorySection: View {
                 Text("最近 6 小時").font(.headline)
                 Spacer()
                 if minutes.count > 1 {
-                    HistoryKey(name: "CPU（核）", color: .processor, height: 8)
-                    HistoryKey(name: "RAM（GB）", color: .memory, height: 2)
+                    InOrder { HistoryKey(name: "CPU（核）", color: .processor, height: 8) } memory: { HistoryKey(name: "RAM（GB）", color: .memory, height: 2) }
                 }
             }
             if minutes.count < 2 {
@@ -304,11 +324,11 @@ private struct HistorySection: View {
                 }
                 .chartYScale(domain: 0...1)
                 .chartYAxis {
-                    AxisMarks(position: .leading, values: [0, 0.5, 1]) { mark in
+                    AxisMarks(position: memoryFirst ? .trailing : .leading, values: [0, 0.5, 1]) { mark in
                         AxisGridLine()
                         AxisValueLabel { Text((mark.as(Double.self) ?? 0) * cores, format: .number) }
                     }
-                    AxisMarks(position: .trailing, values: [0, 0.5, 1]) { mark in
+                    AxisMarks(position: memoryFirst ? .leading : .trailing, values: [0, 0.5, 1]) { mark in
                         AxisValueLabel { Text((mark.as(Double.self) ?? 0) * memory / 1_073_741_824, format: .number.precision(.fractionLength(0...1))) }
                     }
                 }
@@ -356,23 +376,37 @@ private struct HistoryKey: View {
 private struct ChosenMinute: View {
     /// None: there is no record of that time.
     let minute: Minute?
+    @AppStorage(.memoryFirst) private var memoryFirst = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(minute.map { "\($0.time.formatted(date: .omitted, time: .shortened))　\(Words.cores($0.cores)) 核，RAM \(Words.size($0.held))" } ?? "這段時間沒有紀錄").bold()
+            Text(minute.map { "\($0.time.formatted(date: .omitted, time: .shortened))　\(uses($0))" } ?? "這段時間沒有紀錄").bold()
             Text((minute?.top ?? []).prefix(3).map { "\($0.name) \(Words.cores($0.cores))" }.joined(separator: "、")).lineLimit(1, reservesSpace: true).foregroundStyle(.secondary)
         }
         .font(.callout)
         .monospacedDigit()
     }
+
+    private func uses(_ minute: Minute) -> String {
+        let both = ["CPU \(Words.cores(minute.cores)) 核", "RAM \(Words.size(minute.held))"]
+        return (memoryFirst ? both.reversed() : both).joined(separator: "，")
+    }
 }
 
 private struct FooterView: View {
     @Bindable var monitor: Monitor
+    @AppStorage(.memoryFirst) private var memoryFirst = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Toggle("RAM 快用完時，暫停正在暴增的程式", isOn: $monitor.guards)
+            Picker("左邊顯示", selection: $memoryFirst) {
+                Text("CPU").tag(false)
+                Text("RAM").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .fixedSize()
+            .help("選單列和這個視窗都照這個順序")
             HStack {
                 Toggle("登入時啟動", isOn: Binding { monitor.startsAtLogin } set: { monitor.setStartsAtLogin($0) })
                 Spacer()

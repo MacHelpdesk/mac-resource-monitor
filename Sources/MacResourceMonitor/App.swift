@@ -74,13 +74,40 @@ private final class Delegate: NSObject, NSApplicationDelegate {
 
 private struct MenuBarLabel: View {
     let monitor: Monitor
+    @AppStorage(.memoryFirst) private var memoryFirst = false
 
     var body: some View {
         if monitor.paused.isEmpty {
-            Label(monitor.percent.map { "\($0)%" } ?? "CPU", systemImage: "cpu").labelStyle(.titleAndIcon).monospacedDigit().accessibilityLabel("CPU 用量 \(monitor.percent ?? 0)%")
+            Image(nsImage: .menuBar(processor: monitor.percent, memory: monitor.memoryPercent, memoryFirst: memoryFirst))
+                .accessibilityLabel("CPU 用量 \(monitor.percent ?? 0)%，RAM 用量 \(monitor.memoryPercent ?? 0)%")
         } else {
             Label("已暫停 \(monitor.questions.count)", systemImage: "exclamationmark.triangle.fill").labelStyle(.titleAndIcon)
         }
+    }
+}
+
+extension String {
+    /// The setting for which of the two is on the left.
+    static let memoryFirst = "memoryFirst"
+}
+
+private extension NSImage {
+    /// The two numbers, each in its colour. The menu bar draws text in one colour only, so this is an image.
+    static func menuBar(processor: Int?, memory: Int?, memoryFirst: Bool) -> NSImage {
+        let text = NSMutableAttributedString(), both = [("C", processor, NSColor.menuBarProcessor), ("R", memory, .menuBarMemory)]
+        for (letter, value, color) in memoryFirst ? both.reversed() : both {
+            if text.length > 0 { text.append(NSAttributedString(string: " ", attributes: [.font: NSFont.systemFont(ofSize: 12), .kern: 3.5])) }
+            text.append(NSAttributedString(string: letter, attributes: [.font: NSFont.systemFont(ofSize: 14, weight: .heavy), .foregroundColor: color, .kern: 2]))
+            text.append(NSAttributedString(string: value.map { "\($0)%" } ?? "–", attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium), .foregroundColor: color]))
+        }
+        let size = text.size()
+        // Drawn anew when the menu bar turns light or dark, and the colours follow.
+        let image = NSImage(size: NSSize(width: size.width.rounded(.up), height: size.height.rounded(.up)), flipped: false) { _ in
+            text.draw(at: .zero)
+            return true
+        }
+        image.isTemplate = false
+        return image
     }
 }
 

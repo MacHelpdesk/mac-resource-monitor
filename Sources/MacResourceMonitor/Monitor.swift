@@ -6,7 +6,9 @@ import ServiceManagement
 /// The state that the menu bar and the window show.
 @MainActor @Observable
 final class Monitor {
+    /// Of the whole Mac, for the menu bar.
     private(set) var percent: Int?
+    private(set) var memoryPercent: Int?
     private(set) var detail: Detail?
     private(set) var minutes: [Minute] = [] {
         // Here and not in the view, which is drawn anew with each move of the pointer.
@@ -62,6 +64,8 @@ final class Monitor {
                 let part = await monitor.sampler.busyPart()
                 let percent = part.map { Int(($0 * 100).rounded()) }
                 if percent != monitor.percent { monitor.percent = percent }
+                let memory = Machine.memory().map { Int(($0.held / $0.total * 100).rounded()) }
+                if memory != monitor.memoryPercent { monitor.memoryPercent = memory }
                 monitor.lookForIcon()
             },
             every(60, tolerance: 5) { monitor in
