@@ -146,32 +146,31 @@ private extension NSImage {
     }
 }
 
-/// Has the same width at all times, so that nothing moves when a number gets a digit more or less, and it is filled at all
-/// times, so that no gap is seen. That is the width of two digits: a single one gets a pale zero before it, and what is
-/// wider is drawn with narrower digits.
+/// Has the same width at all times, so that the letters never move. A single digit would leave a gap in the room for two.
+/// So the more digits, the narrower they are: one is drawn as usual, and two in a narrow font that needs hardly more.
 private struct MenuBarColumn {
     let letter: String
     let value: String?
+    /// With two digits.
     let usual: String
     let color: NSColor
 
-    var width: Double { text(usual).size().width }
-    var height: Double { text(usual).size().height }
+    var width: Double { text(usual, .condensed).size().width }
+    var height: Double { text(usual, .condensed).size().height }
 
     var fitted: NSAttributedString {
-        guard let value else { return text("–") }
-        let width = width
-        let all = [text(value), text(value, .condensed), text(value, .compressed), text(value, .compressed, size: 11), text(value, .compressed, size: 10)]
+        guard let value, value.count >= usual.count else { return text(value ?? "–", .standard) }
+        guard value.count > usual.count else { return text(value, .condensed) }
+        let width = width, all = stride(from: 12.0, through: 9, by: -0.5).map { text(value, .compressed, size: $0) }
         return all.first { $0.size().width <= width } ?? all[all.count - 1]
     }
 
-    private func text(_ value: String, _ digits: NSFont.Width = .standard, size: Double = 12) -> NSAttributedString {
-        let font = digits == .standard ? NSFont.monospacedDigitSystemFont(ofSize: size, weight: .medium) : NSFont.systemFont(ofSize: size, weight: .medium, width: digits)
+    private func text(_ value: String, _ digits: NSFont.Width, size: Double = 12) -> NSAttributedString {
+        let font = NSFont.systemFont(ofSize: size, weight: .medium, width: digits)
+        // Each digit as wide as the others.
+        let even = font.fontDescriptor.addingAttributes([.featureSettings: [[NSFontDescriptor.FeatureKey.typeIdentifier: kNumberSpacingType, .selectorIdentifier: kMonospacedNumbersSelector]]])
         let text = NSMutableAttributedString(string: letter, attributes: [.font: NSFont.systemFont(ofSize: 14, weight: .heavy), .foregroundColor: color, .kern: 2])
-        if value.first?.isNumber == true, value.count < usual.count {
-            text.append(NSAttributedString(string: "0", attributes: [.font: font, .foregroundColor: color.withAlphaComponent(0.35)]))
-        }
-        text.append(NSAttributedString(string: value, attributes: [.font: font, .foregroundColor: color]))
+        text.append(NSAttributedString(string: value, attributes: [.font: NSFont(descriptor: even, size: size) ?? font, .foregroundColor: color]))
         return text
     }
 }
