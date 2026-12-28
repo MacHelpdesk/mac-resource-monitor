@@ -70,6 +70,33 @@ private let gigabyte = 1_073_741_824.0
     }
 }
 
+@Suite struct OrderTests {
+    private func usage(_ name: String, _ cores: Double, _ memory: Double) -> Usage { Usage(kind: .app, name: name, cores: cores, memory: memory, programs: 1) }
+    private func names(_ order: Order, limit: Int = 8) -> [String] {
+        // Of 10 cores and 100 GB.
+        let all = [usage("both", 3, 30), usage("busy", 5, 1), usage("large", 0, 40), usage("light", 0.06, 0.1), usage("idle", 0, 0.2)]
+        return ranked(all, by: order, cores: 10, memory: 100, limit: limit).shown.map(\.name)
+    }
+
+    /// The larger of the two parts counts, not their sum: the sum would put "both" first.
+    @Test func `Much of either comes first`() { #expect(names(.mixed) == ["busy", "large", "both", "light"]) }
+
+    @Test func `Each column has its own order, without those that use none of it`() {
+        #expect(names(.cores) == ["busy", "both", "light"])
+        #expect(names(.memory) == ["large", "both", "busy"])
+    }
+
+    @Test func `What is not shown is in the rest`() {
+        let all = (1...5).map { usage("\($0)", Double($0), 0) }
+        let (shown, rest) = ranked(all, by: .mixed, cores: 10, memory: 100, limit: 2)
+        #expect(shown.map(\.name) == ["5", "4"] && Set(rest.map(\.name)) == ["1", "2", "3"])
+    }
+
+    @Test func `A column that is chosen again gives the mixed order back`() {
+        #expect(Order.mixed.choosing(.memory) == .memory && Order.memory.choosing(.cores) == .cores && Order.cores.choosing(.cores) == .mixed)
+    }
+}
+
 @Suite struct ResidentTests {
     /// 27 December 2026: its file was deleted while old sessions still had it running, twice each.
     @Test func `A server that runs twice is named, also when its file is gone`() {

@@ -13,7 +13,7 @@ struct MonitorWindow: View {
             if monitor.iconIsMissing { IconSection() }
             if let warning = monitor.warning { Label(warning, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange) }
             if let detail = monitor.detail {
-                UsageSection(usages: detail.usages)
+                UsageSection(usages: detail.usages, memory: detail.memory.total)
                 if !detail.leftovers.isEmpty { LeftoverSection(leftovers: detail.leftovers) }
                 if !detail.twice.isEmpty { TwiceSection(findings: detail.twice) }
             } else {
@@ -24,7 +24,7 @@ struct MonitorWindow: View {
             FooterView(monitor: monitor)
         }
         .padding(14)
-        .frame(width: 400)
+        .frame(width: 440)
         .onAppear { monitor.opened() }
         .onDisappear { monitor.closed() }
     }
@@ -87,40 +87,95 @@ private struct IconSection: View {
 
 private struct UsageSection: View {
     let usages: [Usage]
+    let memory: Double
+    @AppStorage("order") private var order = Order.mixed
     @State private var showsSessions = true
 
     var body: some View {
-        let shown = usages.prefix { $0.cores >= 0.05 }.prefix(8), rest = usages.dropFirst(shown.count)
+        let (shown, rest) = ranked(usages, by: order, cores: Double(Machine.cores), memory: memory, limit: 8)
         VStack(spacing: 5) {
+            UsageHeader(order: $order)
             ForEach(shown) { group in
                 if group.parts.isEmpty {
-                    UsageRow(name: group.name, cores: group.cores, memory: group.memory)
+                    UsageRow(name: group.name, cores: group.cores, memory: group.memory, total: memory)
                 } else {
                     Button { showsSessions.toggle() } label: {
-                        UsageRow(name: group.name, cores: group.cores, memory: group.memory, open: showsSessions)
+                        UsageRow(name: group.name, cores: group.cores, memory: group.memory, total: memory, open: showsSessions)
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint(showsSessions ? "收起各個 session" : "列出各個 session")
-                    if showsSessions { SessionRows(sessions: group.parts) }
+                    if showsSessions { SessionRows(sessions: group.parts, order: order, memory: memory) }
                 }
             }
-            if !rest.isEmpty {
-                UsageRow(name: "其他 \(rest.count) 項", cores: rest.reduce(0) { $0 + $1.cores }, memory: rest.reduce(0) { $0 + $1.memory }).foregroundStyle(.secondary)
-            }
+            if !rest.isEmpty { RestRow(name: "其他 \(rest.count) 項", rest: rest, memory: memory) }
         }
+    }
+}
+
+private enum Column {
+    static let bar: CGFloat = 40, cores: CGFloat = 52, memory: CGFloat = 66, spacing: CGFloat = 8
+}
+
+private struct UsageHeader: View {
+    @Binding var order: Order
+
+    var body: some View {
+        HStack(spacing: Column.spacing) {
+            Text(order == .mixed ? "綜合排序" : order == .cores ? "依 CPU 排序" : "依記憶體排序")
+                .help("綜合：CPU 或記憶體，用得比較多的那一種佔整台 Mac 的比例")
+            Spacer(minLength: 4)
+            ColumnButton(title: "CPU", column: .cores, width: Column.bar + Column.spacing + Column.cores, order: $order)
+            ColumnButton(title: "記憶體", column: .memory, width: Column.bar + Column.spacing + Column.memory, order: $order)
+        }
+        .font(.callout)
+        .foregroundStyle(.secondary)
+    }
+}
+
+private struct ColumnButton: View {
+    let title: String
+    let column: Order
+    let width: CGFloat
+    @Binding var order: Order
+
+    var body: some View {
+        let isChosen = order == column
+        Button { order = order.choosing(column) } label: {
+            HStack(spacing: 3) {
+                Text(title).fontWeight(isChosen ? .semibold : .regular)
+                Image(systemName: isChosen ? "chevron.down" : "chevron.up.chevron.down").font(.caption2)
+            }
+            .foregroundStyle(isChosen ? .primary : .secondary)
+            .frame(width: width, alignment: .trailing)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .help(isChosen ? "回到綜合排序" : "依\(title)排序")
+        .accessibilityLabel("依\(title)排序")
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 }
 
 private struct SessionRows: View {
     let sessions: [Usage]
+    let order: Order
+    let memory: Double
 
     var body: some View {
-        let shown = sessions.prefix(6), rest = sessions.dropFirst(6)
-        ForEach(shown) { UsageRow(name: $0.name, cores: $0.cores, memory: $0.memory).padding(.leading, 16).foregroundStyle(.secondary) }
-        if !rest.isEmpty {
-            UsageRow(name: "其他 \(rest.count) 個資料夾", cores: rest.reduce(0) { $0 + $1.cores }, memory: rest.reduce(0) { $0 + $1.memory })
-                .padding(.leading, 16).foregroundStyle(.secondary)
-        }
+        let (shown, rest) = ranked(sessions, by: order, cores: Double(Machine.cores), memory: memory, limit: 6)
+        ForEach(shown) { UsageRow(name: $0.name, cores: $0.cores, memory: $0.memory, total: memory, indent: 16).foregroundStyle(.secondary) }
+        if !rest.isEmpty { RestRow(name: "其他 \(rest.count) 個資料夾", rest: rest, memory: memory, indent: 16) }
+    }
+}
+
+private struct RestRow: View {
+    let name: String
+    let rest: [Usage]
+    let memory: Double
+    var indent: CGFloat = 0
+
+    var body: some View {
+        UsageRow(name: name, cores: rest.reduce(0) { $0 + $1.cores }, memory: rest.reduce(0) { $0 + $1.memory }, total: memory, indent: indent).foregroundStyle(.secondary)
     }
 }
 
@@ -128,19 +183,37 @@ private struct UsageRow: View {
     let name: String
     let cores: Double
     let memory: Double
+    /// The memory of the Mac.
+    let total: Double
     var open: Bool?
+    var indent: CGFloat = 0
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Column.spacing) {
             if let open { Image(systemName: "chevron.right").rotationEffect(.degrees(open ? 90 : 0)).font(.caption).foregroundStyle(.secondary) }
-            Text(name).lineLimit(1).truncationMode(.middle)
+            Text(name).lineLimit(1).truncationMode(.middle).padding(.leading, indent)
             Spacer(minLength: 4)
-            ProgressView(value: min(cores / Double(Machine.cores), 1)).frame(width: 60).accessibilityHidden(true)
-            Text("\(Words.cores(cores)) 核").monospacedDigit().frame(width: 56, alignment: .trailing)
-            Text(Words.size(memory)).monospacedDigit().foregroundStyle(.secondary).frame(width: 66, alignment: .trailing)
+            // Both are parts of the whole Mac, so that their lengths can be compared.
+            PartBar(part: cores / Double(Machine.cores))
+            Text("\(Words.cores(cores)) 核").monospacedDigit().frame(width: Column.cores, alignment: .trailing)
+            PartBar(part: memory / total)
+            Text(Words.size(memory)).monospacedDigit().frame(width: Column.memory, alignment: .trailing)
         }
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
+    }
+}
+
+private struct PartBar: View {
+    let part: Double
+
+    // A `ProgressView` draws nothing and a twentieth alike.
+    var body: some View {
+        Rectangle().fill(.quaternary)
+            .overlay(alignment: .leading) { Rectangle().fill(.tint).frame(width: Column.bar * min(max(part, 0), 1)) }
+            .frame(width: Column.bar, height: 6)
+            .clipShape(.rect(cornerRadius: 2))
+            .accessibilityHidden(true)
     }
 }
 
