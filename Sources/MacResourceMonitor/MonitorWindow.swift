@@ -134,7 +134,7 @@ private struct UsageSection: View {
                     if showsSessions { SessionRows(sessions: group.parts, order: order, memory: memory) }
                 }
             }
-            if !rest.isEmpty { RestRow(name: "其他 \(rest.count) 項", rest: rest, memory: memory) }
+            if !rest.isEmpty { RestRow(name: "其他 \(rest.count) 項", rest: rest, order: order, memory: memory) }
         }
     }
 }
@@ -206,18 +206,39 @@ private struct SessionRows: View {
     var body: some View {
         let (shown, rest) = ranked(sessions, by: order, cores: Double(Machine.cores), memory: memory, limit: 6)
         ForEach(shown) { UsageRow(name: $0.name, cores: $0.cores, graphics: $0.graphics, memory: $0.memory, total: memory, indent: 16).foregroundStyle(.secondary) }
-        if !rest.isEmpty { RestRow(name: "其他 \(rest.count) 個資料夾", rest: rest, memory: memory, indent: 16) }
+        if !rest.isEmpty { RestRow(name: "其他 \(rest.count) 個資料夾", rest: rest, order: order, memory: memory, indent: 16) }
     }
 }
 
 private struct RestRow: View {
     let name: String
     let rest: [Usage]
+    let order: Order
     let memory: Double
     var indent: CGFloat = 0
+    @State private var expanded = false
 
     var body: some View {
-        UsageRow(name: name, cores: rest.reduce(0) { $0 + $1.cores }, graphics: rest.reduce(0) { $0 + $1.graphics }, memory: rest.reduce(0) { $0 + $1.memory }, total: memory, indent: indent).foregroundStyle(.secondary)
+        Button { expanded.toggle() } label: {
+            UsageRow(name: name, cores: rest.reduce(0) { $0 + $1.cores }, graphics: rest.reduce(0) { $0 + $1.graphics },
+                     memory: rest.reduce(0) { $0 + $1.memory }, total: memory, open: expanded, indent: indent)
+                .foregroundStyle(.secondary)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(expanded ? "收起明細" : "依目前排序列出用量前五項")
+        if expanded {
+            let details = ranked(rest, by: order, cores: Double(Machine.cores), memory: memory, limit: 5, includingSmall: true)
+            ForEach(details.shown) { one in
+                UsageRow(name: one.name, cores: one.cores, graphics: one.graphics, memory: one.memory,
+                         total: memory, indent: indent + 16)
+                    .help(one.name)
+            }
+            if !details.rest.isEmpty {
+                Text("另有 \(details.rest.count) 項未列出")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .padding(.leading, indent + 16).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
     }
 }
 
@@ -235,16 +256,17 @@ private struct UsageRow: View {
         HStack(spacing: Column.between) {
             HStack(spacing: Column.inside) {
                 if let open { Image(systemName: "chevron.right").rotationEffect(.degrees(open ? 90 : 0)).font(.caption).foregroundStyle(.secondary) }
-                Text(name).lineLimit(1).truncationMode(.middle).padding(.leading, indent)
+                Text(name).lineLimit(1).truncationMode(.middle)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, indent)
             // All are parts of the whole Mac, so that their lengths can be compared.
             InOrder {
-                UsageCell(text: "\(Words.cores(cores)) 核", isNothing: cores < 0.05, part: cores / Double(Machine.cores), color: .processor, width: Column.cores)
+                UsageCell(text: cores > 0 && cores < 0.05 ? "<0.1 核" : "\(Words.cores(cores)) 核", isNothing: cores == 0, part: cores / Double(Machine.cores), color: .processor, width: Column.cores)
             } graphics: {
-                UsageCell(text: Words.percent(graphics), isNothing: graphics < 0.005, part: graphics, color: .graphics, width: Column.graphics)
+                UsageCell(text: graphics > 0 && graphics < 0.005 ? "<1%" : Words.percent(graphics), isNothing: graphics == 0, part: graphics, color: .graphics, width: Column.graphics)
             } memory: {
-                UsageCell(text: Words.size(memory), isNothing: false, part: memory / total, color: .memory, width: Column.memory)
+                UsageCell(text: memory > 0 && memory < 524_288 ? "<1 MB" : Words.size(memory), isNothing: memory == 0, part: memory / total, color: .memory, width: Column.memory)
             }
         }
         .contentShape(.rect)

@@ -19,4 +19,38 @@ import Testing
         #expect(Set(visible.map(\.id)) == Set(printed.dropLast().map(\.id)))
         #expect(!app("RAM", ram: 0.5).isPrintable(memory: 200))
     }
+
+    // spectra-scenario: usage-groups / expanding other
+    @Test func `The largest of 357 hidden groups comes first even below the cutoff`() {
+        let shown = (1...8).map { app("Large \($0)", ram: 1) }
+        let small = (1...354).map { app("Small \($0)", ram: 0.001) }
+        let rest = small + [app("Zoom", ram: 0.49), app("Worker", cpu: 0.049), app("Film", gpu: 0.0099)]
+        for (order, first) in [(Order.memory, "Zoom"), (.cores, "Worker"), (.graphics, "Film"), (.mixed, "Film")] {
+            let top = ranked(rest, by: order, cores: 10, memory: 100, limit: 5, includingSmall: true)
+            #expect(top.shown.first?.name == first)
+            #expect(top.shown.count == 5 && top.rest.count == 352)
+        }
+        let list = ranked(shown + rest, by: .mixed, cores: 10, memory: 100, limit: 8)
+        #expect(Set(list.shown.map(\.id)) == Set(shown.map(\.id)))
+        #expect(Set(list.rest.map(\.id)) == Set(rest.map(\.id)))
+    }
+
+    @Test func `Overflow and tiny values compete in the expanded list only`() {
+        let all = [app("Busy", cpu: 3), app("Large", ram: 0.5), app("Film", gpu: 0.009)]
+        let list = ranked(all, by: .mixed, cores: 10, memory: 100, limit: 1)
+        #expect(list.shown.map(\.name) == ["Busy"])
+        let more = ranked(list.rest, by: .mixed, cores: 10, memory: 100, limit: 5, includingSmall: true)
+        #expect(more.shown.map(\.name) == ["Film", "Large"])
+        #expect(more.rest.isEmpty)
+    }
+
+    @Test func `Folders stay distinct and stable when a column is idle`() {
+        let folders = ["/work/b/api", "/work/a/api"].map {
+            Usage(kind: .session, name: "api", cores: 0, memory: 0, programs: 1, place: $0)
+        }
+        let list = ranked(folders, by: .graphics, cores: 10, memory: 100, limit: 6)
+        #expect(list.shown.isEmpty)
+        let more = ranked(list.rest, by: .graphics, cores: 10, memory: 100, limit: 5, includingSmall: true)
+        #expect(more.shown.map(\.place) == ["/work/a/api", "/work/b/api"])
+    }
 }

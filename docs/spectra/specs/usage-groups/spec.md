@@ -138,3 +138,14 @@ The terminal SHALL list every group using at least 0.05 CPU cores, 1% of the GPU
 
 - **WHEN** eight programs are busy and an idle browser holds exactly 0.5% of RAM
 - **THEN** the browser is also printed, even when the window has room for only eight groups
+
+---
+### Requirement: Other has a breakdown
+
+The window SHALL keep the full count and totals of groups outside the main list or session list. Each Other row SHALL independently disclose up to five of its own members using the current order and unthresholded shares. The count of unlisted members SHALL remain visible when positive.
+
+#### Scenario: expanding other
+
+- **WHEN** 357 groups fall below the thresholds and the user expands Other in RAM order
+- **THEN** the five largest RAM users in that set appear first and 352 remain unlisted
+- **AND** changing the order or receiving a sample recomputes the breakdown without adding any of those groups to the total a second time
