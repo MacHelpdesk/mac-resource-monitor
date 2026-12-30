@@ -23,7 +23,7 @@ actor Sampler {
     private var detail: Reading?
     private var minute: Reading?
     let pulse = Pulse()
-    private var servers: (findings: [Residents.Finding], jobs: Set<Int32>?, time: Date)?
+    private var servers: (residents: Residents, jobs: Set<Int32>?, time: Date)?
 
     /// The part of all cores that was busy since the last call.
     func busyPart() -> Double? {
@@ -42,12 +42,12 @@ actor Sampler {
         defer { detail = now }
         // The first time it is compared with the last minute, so that the window is not empty.
         guard let before = detail ?? minute else { return nil }
-        if servers.map({ now.time.timeIntervalSince($0.time) > 60 }) ?? true {
-            servers = (Residents(programs) { Machine.arguments($0) }.findings, Machine.jobs(), now.time)
+        if servers.map({ now.time.timeIntervalSince($0.time) > 60 || $0.residents.needsRefresh(programs) }) ?? true {
+            servers = (Residents(programs, arguments: Machine.arguments), Machine.jobs(), now.time)
         }
         return Detail(usages: Self.usages(before, now),
                       // Without the list of `launchd` its services would look like leftovers.
-                      leftovers: servers?.jobs.map { leftovers(programs, jobs: $0) } ?? [], twice: (servers?.findings ?? []).map { $0.measured(programs, before: before.programs, seconds: now.time.timeIntervalSince(before.time)) },
+                      leftovers: servers?.jobs.map { leftovers(programs, jobs: $0) } ?? [], twice: (servers?.residents.findings ?? []).map { $0.measured(programs, before: before.programs, seconds: now.time.timeIntervalSince(before.time)) },
                       memory: memory)
     }
 

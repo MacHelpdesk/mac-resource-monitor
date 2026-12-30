@@ -15,10 +15,11 @@ public struct Leftover: Equatable, Sendable, Identifiable {
 /// - it runs for ten minutes, and has used a minute of processor time and a twentieth of a core on average. A tunnel or another
 ///   helper that somebody keeps on purpose uses next to nothing.
 public func leftovers(_ programs: [Program], jobs: Set<Int32>) -> [Leftover] {
-    let there = Set(programs.map(\.id)), children = Dictionary(grouping: programs, by: \.parent)
+    let byID = Dictionary(programs.map { ($0.id, $0) }) { first, _ in first }
+    let children = childrenByParent(programs, in: byID)
     return programs.compactMap { program in
         guard program.parent == 1, let age = program.age, age >= 600, !jobs.contains(program.id), program.session != program.id,
-              program.group == program.id || !there.contains(program.group), !program.isOfSystem, !program.isClaudeCode else { return nil }
+              program.group == program.id || byID[program.group] == nil, !program.isOfSystem, !program.isClaudeCode else { return nil }
         var used = 0.0, open = [program], seen: Set = [program.id]
         while let one = open.popLast() {
             used += (one.used ?? 0) + one.ended

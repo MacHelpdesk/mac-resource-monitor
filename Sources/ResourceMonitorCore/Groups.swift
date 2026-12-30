@@ -48,7 +48,7 @@ public struct Origins {
         // `launchd` starts the pages of a browser and the helpers of apps, so that nothing above them names the app.
         guard let other = program.responsible.flatMap({ byID[$0] }),
               // Numbers are used again. One that started later than the helper has only taken the number over.
-              program.started == 0 || other.started <= program.started else { return Origin(kind: .system, name: "系統") }
+              other.canPrecede(program) else { return Origin(kind: .system, name: "系統") }
         return found(from: other) ?? Origin(kind: .system, name: "系統")
     }
 
@@ -71,7 +71,8 @@ public struct Origins {
 /// `graphics` is the part of the graphics processor that each process has used.
 public func usages(_ before: [Program], _ after: [Program], seconds: Double, busy: Double, graphics: [Int32: Double] = [:], folder: @escaping (Int32) -> String?) -> [Usage] {
     guard seconds > 0 else { return [] }
-    let used = gains(before, after)
+    let earlier = Dictionary(before.map { ($0.id, $0) }) { first, _ in first }
+    let used = gains(from: earlier, to: after)
     // Asked once for each session and not for each of its programs.
     let folders = Dictionary(uniqueKeysWithValues: Set(after.filter(\.isClaudeCode).map(\.id)).compactMap { id in folder(id).map { (id, $0) } })
     let source = Origins(after) { folders[$0] }
@@ -81,7 +82,10 @@ public func usages(_ before: [Program], _ after: [Program], seconds: Double, bus
         var group = groups[origin] ?? Usage(kind: origin.kind, name: origin.name, cores: 0, memory: 0, programs: 0, place: origin.place)
         group.cores += (used[program.id] ?? 0) / seconds
         group.memory += program.memory ?? 0
-        group.graphics += graphics[program.id] ?? 0
+        // A GPU delta across two owners of a PID has no baseline for the new process.
+        if let part = graphics[program.id], earlier[program.id]?.sameStart(as: program) ?? true {
+            group.graphics += part
+        }
         group.programs += 1
         groups[origin] = group
     }

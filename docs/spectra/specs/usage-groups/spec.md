@@ -128,3 +128,51 @@ The app or the session that a program shows SHALL win over the program it works 
 | in `/usr/libexec/`, below the app "Big" | the app "Terminal" | the app "Big" |
 | `/opt/tool` with the parent 1 | the app "Terminal" | its own name "tool" |
 | `/usr/bin/ssh` with the parent 1 | the app "Terminal" | its own name "ssh" |
+
+---
+### Requirement: The terminal shows memory users
+
+The terminal SHALL list every group using at least 0.05 CPU cores, 1% of the GPU or 0.5% of total RAM. It SHALL always include Claude Code and its sessions.
+
+#### Scenario: a quiet app holds memory
+
+- **WHEN** eight programs are busy and an idle browser holds exactly 0.5% of RAM
+- **THEN** the browser is also printed, even when the window has room for only eight groups
+
+---
+### Requirement: Other has a breakdown
+
+The window SHALL keep the full count and totals of groups outside the main list or session list. Each Other row SHALL independently disclose up to five of its own members using the current order and unthresholded shares. The count of unlisted members SHALL remain visible when positive.
+
+#### Scenario: expanding other
+
+- **WHEN** 357 groups fall below the thresholds and the user expands Other in RAM order
+- **THEN** the five largest RAM users in that set appear first and 352 remain unlisted
+- **AND** changing the order or receiving a sample recomputes the breakdown without adding any of those groups to the total a second time
+
+---
+### Requirement: A parent must not be younger than its child
+
+Every upward and downward walk SHALL ignore an edge if both start times are known and the parent started later. Equal or missing times SHALL preserve the edge. CPU counters SHALL start anew when a process number changes owners between readings.
+
+#### Scenario: an intermediate parent has a reused number
+
+- **WHEN** a tool started at tick 400, its shell at 200 and the app now holding the shell's parent number at 300
+- **THEN** neither the tool nor a helper working for the shell counts to that app
+
+#### Scenario: protection cannot cross a reused number
+
+- **WHEN** workers precede their apparent parent
+- **THEN** they do not form a job under it or inherit its exemption
+- **AND** they contribute no work to that parent's leftover or resident totals
+
+---
+### Requirement: GPU deltas must refer to one process
+
+When two known start times for the same PID differ, the group SHALL discard only that PID's GPU delta for that interval. Equal or unknown start times SHALL preserve the existing calculation.
+
+#### Scenario: GPU counters change owners
+
+- **WHEN** two processes in one group appear to use 25% and 50% of the GPU, and only the first PID has changed owners
+- **THEN** the group shows 50% for this interval
+- **AND** the new owner contributes again at the next comparable reading

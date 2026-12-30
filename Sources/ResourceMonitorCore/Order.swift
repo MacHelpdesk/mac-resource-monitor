@@ -8,22 +8,40 @@ public enum Order: String, Sendable {
     public func choosing(_ column: Order) -> Order { self == column ? .mixed : column }
 }
 
-/// The first groups in this order, and all others. `cores` and `memory` are those of the whole Mac.
-///
-/// The parts are compared and not added: a group that uses much of one alone can slow the Mac down.
-public func ranked(_ usages: [Usage], by order: Order, cores: Double, memory: Double, limit: Int) -> (shown: [Usage], rest: [Usage]) {
-    func part(_ one: Usage) -> Double {
-        // Less than this is not worth a line.
-        let ofCores = one.cores >= 0.05 ? one.cores / cores : 0, ofMemory = one.memory >= memory * 0.005 ? one.memory / memory : 0
-        let ofGraphics = one.graphics >= 0.01 ? one.graphics : 0
-        return switch order {
-        case .mixed: max(ofCores, ofMemory, ofGraphics)
-        case .cores: ofCores
-        case .graphics: ofGraphics
-        case .memory: ofMemory
-        }
+extension Usage {
+    fileprivate var listedCores: Double { cores >= 0.05 ? cores : 0 }
+    fileprivate var listedGraphics: Double { graphics >= 0.01 ? graphics : 0 }
+    fileprivate func listedMemory(_ total: Double) -> Double { memory >= total * 0.005 ? memory : 0 }
+
+    /// The terminal has room for every qualifying group, and always shows Claude Code and its sessions.
+    public func isPrintable(memory total: Double) -> Bool {
+        kind == .claudeCode || listedCores > 0 || listedGraphics > 0 || listedMemory(total) > 0
     }
-    let sorted = usages.map { (usage: $0, part: part($0)) }.sorted { ($1.part, $0.usage.name) < ($0.part, $1.usage.name) }
-    let count = min(sorted.prefix { $0.part > 0 }.count, limit)
+}
+
+/// The first groups in this order, and all others. The expanded list compares actual shares, including those
+/// below the main list's thresholds. Ties in the chosen column show the most active groups first.
+public func ranked(_ usages: [Usage], by order: Order, cores: Double, memory: Double, limit: Int,
+                   includingSmall: Bool = false) -> (shown: [Usage], rest: [Usage]) {
+    let sorted = usages.map { one in
+        let cpu = (includingSmall ? one.cores : one.listedCores) / cores
+        let ram = (includingSmall ? one.memory : one.listedMemory(memory)) / memory
+        let gpu = includingSmall ? one.graphics : one.listedGraphics
+        let largest = max(cpu, ram, gpu)
+        let part = switch order {
+        case .mixed: largest
+        case .cores: cpu
+        case .graphics: gpu
+        case .memory: ram
+        }
+        return (usage: one, part: part, tie: includingSmall ? largest : 0)
+    }.sorted { a, b in
+        if a.part != b.part { return a.part > b.part }
+        if a.tie != b.tie { return a.tie > b.tie }
+        if a.usage.name != b.usage.name { return a.usage.name < b.usage.name }
+        return a.usage.id < b.usage.id
+    }
+    let eligible = includingSmall ? sorted.count : sorted.prefix { $0.part > 0 }.count
+    let count = min(eligible, max(0, limit))
     return (sorted.prefix(count).map(\.usage), sorted.dropFirst(count).map(\.usage))
 }
