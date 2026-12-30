@@ -324,7 +324,7 @@ private struct TwiceSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Label("常駐程式開了不只一份", systemImage: "square.on.square").font(.headline)
-                .help("同一個 session 以相同的參數開了兩份以上，通常是設定了兩次；或是 session 結束後留下來的。")
+                .help("同一個 session 在 30 秒內以相同參數啟動的副本，或是 session 結束後留下來的。這是推估。")
             ForEach(findings.prefix(5), id: \.key) { one in
                 switch one.kind {
                 case .twice(let sessions): Text("\(one.name)　\(sessions) 個 session 裡共 \(one.ids.count) 份，CPU \(Words.smallCores(one.cores))，\(Words.size(one.memory))").font(.callout)

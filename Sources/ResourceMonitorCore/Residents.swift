@@ -48,6 +48,22 @@ public struct Residents: Sendable {
     /// What is younger may be a hook, or a server that a session has just started anew.
     static let settled: Double = 600
 
+    /// A long-running hook may start once per background command. Look for simultaneous launches within a session.
+    static let launchWindow: Double = 30
+
+    // Cache only process identities, never arguments. A stale finding must not charge a replacement process for a minute.
+    private var watched: [Int32: (parent: Int32, started: UInt64)] = [:]
+
+    public func needsRefresh(_ programs: [Program]) -> Bool {
+        guard !watched.isEmpty else { return false }
+        var remaining = watched
+        for one in programs {
+            guard let old = remaining.removeValue(forKey: one.id) else { continue }
+            if old.parent != one.parent || old.started != one.started { return true }
+        }
+        return !remaining.isEmpty
+    }
+
     /// What the servers use is known only with an earlier list of programs.
     public init(_ programs: [Program], before: [Program] = [], seconds: Double = 0, arguments: (Int32) -> [String]?) {
         struct Copy: Hashable {
@@ -67,23 +83,28 @@ public struct Residents: Sendable {
         let children = childrenByParent(programs, in: byID)
 
         /// What a shell script or a package runner started in its place, when that is one program. Launchers can be nested.
-        func real(_ program: Program) -> (program: Program, line: [String]?) {
-            var program = program, line = arguments(program.id)
-            for _ in 0..<8 {
-                guard let known = line, isLauncher(program.path, known), let below = children[program.id], below.count == 1 else { break }
-                (program, line) = (below[0], arguments(below[0].id))
+        func real(_ root: Program) -> (program: Program, line: [String]?)? {
+            var program = root
+            for depth in 0...8 {
+                let path = program.path, line = arguments(program.id)
+                if depth == 0, let line, isCommand(path, line) { return nil }
+                // Check each launcher before following it. Do not search arbitrary arguments for hook names.
+                if inHooks(path) || inHooks(script(path, line ?? []) ?? "") { return nil }
+                guard depth < 8, let line, isLauncher(path, line),
+                      let below = children[program.id], below.count == 1 else { return (program, line) }
+                program = below[0]
             }
-            return (program, line)
+            return nil
         }
         func memory(_ ids: [Int32]) -> Double { ids.compactMap { byID[$0] }.flatMap { tree($0, children) }.reduce(0) { $0 + ($1.memory ?? 0) } }
 
         var byName: [String: Server] = [:], held: Set<Copy> = []
         var twice: [String: (name: String, sessions: Set<Int32>, ids: [Int32])] = [:]
         for session in programs where session.isClaudeCode {
-            var copies: [Copy: [Int32]] = [:], keeps = false
-            for program in children[session.id] ?? [] where !program.isClaudeCode && (program.age ?? 0) >= Self.settled {
-                if let line = arguments(program.id), isCommand(program.path, line) { continue }
-                let (inner, line) = real(program), path = inner.path
+            var copies: [Copy: [(id: Int32, age: Double)]] = [:], keeps = false
+            for program in children[session.id] ?? [] where !program.isClaudeCode {
+                guard let age = program.age, age >= Self.settled, let (inner, line) = real(program) else { continue }
+                let path = inner.path
                 // A script that started Claude Code: that is another session.
                 if inner.isClaudeCode { continue }
                 keeps = true
@@ -95,15 +116,24 @@ public struct Residents: Sendable {
                 if seconds > 0 { server.cores += all.reduce(0) { $0 + (used[$1.id] ?? 0) } / seconds }
                 byName[name] = server
                 if let line {
-                    held.insert(copy(path, line))
-                    copies[copy(path, line), default: []].append(program.id)
+                    let identity = copy(path, line)
+                    held.insert(identity)
+                    copies[identity, default: []].append((program.id, age))
                 }
             }
             if keeps { sessions += 1 }
-            for (copy, ids) in copies where ids.count > 1 {
+            for (copy, launches) in copies where launches.count > 1 {
+                // A copy qualifies if either neighbour is close. Isolated starts must not inflate the count or totals.
+                let sorted = launches.sorted { $0.age < $1.age }
+                var ids: Set<Int32> = []
+                for (a, b) in zip(sorted, sorted.dropFirst()) where b.age - a.age <= Self.launchWindow {
+                    ids.insert(a.id)
+                    ids.insert(b.id)
+                }
+                guard ids.count > 1 else { continue }
                 let key = "twice " + mark(copy.path, copy.line)
                 twice[key, default: (serverName(copy.path, copy.line), [], [])].sessions.insert(session.id)
-                twice[key]?.ids += ids
+                twice[key]?.ids.append(contentsOf: ids)
             }
         }
         servers = byName.values.sorted { ($1.cores, $1.memory, $0.name) < ($0.cores, $0.memory, $1.name) }
@@ -111,15 +141,21 @@ public struct Residents: Sendable {
         // A service of the user has no parent either. So it must be what a session has as a server right now.
         var left: [String: (name: String, ids: [Int32])] = [:]
         for program in held.isEmpty ? [] : children[1] ?? [] where !program.isClaudeCode && (program.age ?? 0) >= Self.settled {
-            if let line = arguments(program.id), isCommand(program.path, line) { continue }
-            let (inner, line) = real(program), path = inner.path
-            guard let line, held.contains(copy(path, line)) else { continue }
+            guard let (inner, line) = real(program), let line, held.contains(copy(inner.path, line)) else { continue }
+            let path = inner.path
             left["left " + mark(path, line), default: (serverName(path, line), [])].ids.append(program.id)
         }
         findings = twice.map { Finding(kind: .twice(sessions: $1.sessions.count), name: $1.name, ids: $1.ids.sorted(), memory: memory($1.ids), key: $0) }
             .sorted { ($0.name, $0.key) < ($1.name, $1.key) }
             + left.map { Finding(kind: .left, name: $1.name, ids: $1.ids.sorted(), memory: memory($1.ids), key: $0) }
             .sorted { ($0.name, $0.key) < ($1.name, $1.key) }
+        for id in findings.flatMap(\.ids) {
+            guard let root = byID[id] else { continue }
+            watched[id] = (root.parent, root.started)
+            if root.parent > 1, let owner = byID[root.parent] {
+                watched[owner.id] = (owner.parent, owner.started)
+            }
+        }
     }
 }
 
@@ -136,6 +172,10 @@ private func tree(_ top: Program, _ children: [Int32: [Program]]) -> [Program] {
 private let shells: Set = ["sh", "bash", "zsh", "dash"]
 private let runners: Set = ["uv", "uvx", "npx", "bunx"]
 private func file(_ path: String) -> String { path.split(separator: "/").last.map(String.init) ?? "" }
+
+private func inHooks(_ path: String) -> Bool {
+    path.split(separator: "/").dropLast().contains("hooks")
+}
 
 /// A shell with a command in its arguments: that is how the agent runs one.
 private func isCommand(_ path: String, _ line: [String]) -> Bool {
