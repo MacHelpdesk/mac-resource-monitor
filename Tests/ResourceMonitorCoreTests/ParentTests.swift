@@ -74,4 +74,22 @@ import Testing
         let growing = worker(21, 15)
         #expect(guardTwo.judge([parent, growing], after, now: start + 2) == [.runaway(growing)])
     }
+
+    // spectra-scenario: usage-groups / GPU counters change owners
+    @Test func `A replacement cannot inherit a GPU sample from the previous process`() {
+        let peer = Program(id: 11, parent: 1, path: "/opt/viewer", used: 0, started: 50)
+        let before = Graphics(used: [10: 0.25, 11: 1]), after = Graphics(used: [10: 0.75, 11: 2])
+        let parts = after.parts(since: before, seconds: 2)
+        func sample(_ start: UInt64, previous: UInt64 = 100) -> Double? {
+            let prior = Program(id: 10, parent: 1, path: "/opt/old", used: 0, started: previous)
+            let new = Program(id: 10, parent: 1, path: "/opt/viewer", used: 0, started: start)
+            let all = usages([prior, peer], [new, peer], seconds: 2, busy: 0, graphics: parts) { _ in nil }
+            return all.first { $0.name == "viewer" }?.graphics
+        }
+        #expect(sample(200) == 0.5)
+        #expect(sample(100) == 0.75)
+        #expect(sample(0) == 0.75)
+        #expect(sample(200, previous: 0) == 0.75)
+        #expect(sample(200, previous: 200) == 0.75)
+    }
 }

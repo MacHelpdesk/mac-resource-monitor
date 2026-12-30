@@ -165,3 +165,14 @@ Every upward and downward walk SHALL ignore an edge if both start times are know
 - **WHEN** workers precede their apparent parent
 - **THEN** they do not form a job under it or inherit its exemption
 - **AND** they contribute no work to that parent's leftover or resident totals
+
+---
+### Requirement: GPU deltas must refer to one process
+
+When two known start times for the same PID differ, the group SHALL discard only that PID's GPU delta for that interval. Equal or unknown start times SHALL preserve the existing calculation.
+
+#### Scenario: GPU counters change owners
+
+- **WHEN** two processes in one group appear to use 25% and 50% of the GPU, and only the first PID has changed owners
+- **THEN** the group shows 50% for this interval
+- **AND** the new owner contributes again at the next comparable reading

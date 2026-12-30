@@ -6,7 +6,11 @@ import Foundation
 /// less what these had used before already. When nobody waited, as when a whole tree is ended, the time is gone, and only
 /// that part is not seen; what the other programs used is known by themselves.
 public func gains(_ before: [Program], _ after: [Program]) -> [Int32: Double] {
-    let earlier = Dictionary(before.map { ($0.id, $0) }) { first, _ in first }
+    gains(from: Dictionary(before.map { ($0.id, $0) }) { first, _ in first }, to: after)
+}
+
+/// Use the same index of the earlier sample for CPU and GPU accounting.
+func gains(from earlier: [Int32: Program], to after: [Program]) -> [Int32: Double] {
     // Even a surviving number can have changed hands between samples.
     let there = Set(after.compactMap { one -> Int32? in
         guard let old = earlier[one.id], old.sameStart(as: one) else { return nil }
@@ -14,7 +18,7 @@ public func gains(_ before: [Program], _ after: [Program]) -> [Int32: Double] {
     })
     // By the nearest program above that is still there: what the ones that are gone had used.
     var known: [Int32: Double] = [:]
-    for program in before where !there.contains(program.id) {
+    for program in earlier.values where !there.contains(program.id) {
         if let heir = above(program, in: earlier).first(where: { there.contains($0.id) }) {
             known[heir.id, default: 0] += (program.used ?? 0) + program.ended
         }

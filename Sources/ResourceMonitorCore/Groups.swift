@@ -71,7 +71,8 @@ public struct Origins {
 /// `graphics` is the part of the graphics processor that each process has used.
 public func usages(_ before: [Program], _ after: [Program], seconds: Double, busy: Double, graphics: [Int32: Double] = [:], folder: @escaping (Int32) -> String?) -> [Usage] {
     guard seconds > 0 else { return [] }
-    let used = gains(before, after)
+    let earlier = Dictionary(before.map { ($0.id, $0) }) { first, _ in first }
+    let used = gains(from: earlier, to: after)
     // Asked once for each session and not for each of its programs.
     let folders = Dictionary(uniqueKeysWithValues: Set(after.filter(\.isClaudeCode).map(\.id)).compactMap { id in folder(id).map { (id, $0) } })
     let source = Origins(after) { folders[$0] }
@@ -81,7 +82,10 @@ public func usages(_ before: [Program], _ after: [Program], seconds: Double, bus
         var group = groups[origin] ?? Usage(kind: origin.kind, name: origin.name, cores: 0, memory: 0, programs: 0, place: origin.place)
         group.cores += (used[program.id] ?? 0) / seconds
         group.memory += program.memory ?? 0
-        group.graphics += graphics[program.id] ?? 0
+        // A GPU delta across two owners of a PID has no baseline for the new process.
+        if let part = graphics[program.id], earlier[program.id]?.sameStart(as: program) ?? true {
+            group.graphics += part
+        }
         group.programs += 1
         groups[origin] = group
     }
