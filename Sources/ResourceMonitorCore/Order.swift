@@ -8,14 +8,25 @@ public enum Order: String, Sendable {
     public func choosing(_ column: Order) -> Order { self == column ? .mixed : column }
 }
 
+extension Usage {
+    fileprivate var listedCores: Double { cores >= 0.05 ? cores : 0 }
+    fileprivate var listedGraphics: Double { graphics >= 0.01 ? graphics : 0 }
+    fileprivate func listedMemory(_ total: Double) -> Double { memory >= total * 0.005 ? memory : 0 }
+
+    /// The terminal has room for every qualifying group, and always shows Claude Code and its sessions.
+    public func isPrintable(memory total: Double) -> Bool {
+        kind == .claudeCode || listedCores > 0 || listedGraphics > 0 || listedMemory(total) > 0
+    }
+}
+
 /// The first groups in this order, and all others. `cores` and `memory` are those of the whole Mac.
 ///
 /// The parts are compared and not added: a group that uses much of one alone can slow the Mac down.
 public func ranked(_ usages: [Usage], by order: Order, cores: Double, memory: Double, limit: Int) -> (shown: [Usage], rest: [Usage]) {
     func part(_ one: Usage) -> Double {
         // Less than this is not worth a line.
-        let ofCores = one.cores >= 0.05 ? one.cores / cores : 0, ofMemory = one.memory >= memory * 0.005 ? one.memory / memory : 0
-        let ofGraphics = one.graphics >= 0.01 ? one.graphics : 0
+        let ofCores = one.listedCores / cores, ofMemory = one.listedMemory(memory) / memory
+        let ofGraphics = one.listedGraphics
         return switch order {
         case .mixed: max(ofCores, ofMemory, ofGraphics)
         case .cores: ofCores

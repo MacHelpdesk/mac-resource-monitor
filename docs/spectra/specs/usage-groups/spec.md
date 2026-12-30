@@ -128,3 +128,13 @@ The app or the session that a program shows SHALL win over the program it works 
 | in `/usr/libexec/`, below the app "Big" | the app "Terminal" | the app "Big" |
 | `/opt/tool` with the parent 1 | the app "Terminal" | its own name "tool" |
 | `/usr/bin/ssh` with the parent 1 | the app "Terminal" | its own name "ssh" |
+
+---
+### Requirement: The terminal shows memory users
+
+The terminal SHALL list every group using at least 0.05 CPU cores, 1% of the GPU or 0.5% of total RAM. It SHALL always include Claude Code and its sessions.
+
+#### Scenario: a quiet app holds memory
+
+- **WHEN** eight programs are busy and an idle browser holds exactly 0.5% of RAM
+- **THEN** the browser is also printed, even when the window has room for only eight groups
