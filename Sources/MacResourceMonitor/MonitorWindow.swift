@@ -117,36 +117,57 @@ private struct UsageSection: View {
     let memory: Double
     @AppStorage("order") private var order = Order.mixed
     @State private var showsSessions = false
-    @State private var rowsHeight: CGFloat = 180
+    // Kept here and not in the rows: a row that is gone for one measurement would forget that it was open.
+    @State private var opensRest = false
+    @State private var opensSessionRest = false
+    @State private var rows = CGSize(width: 0, height: 180)
+    @State private var width: CGFloat = 0
+    /// 17 rows: both lists with everything closed fit without scrolling.
+    private static let tallest: CGFloat = 352
 
     var body: some View {
         let (shown, rest) = ranked(usages, by: order, cores: Double(Machine.cores), memory: memory, limit: 8)
         VStack(spacing: 5) {
-            UsageHeader(order: $order)
+            // Where scroll bars are always shown, they take their width from the rows. The titles stay above the numbers.
+            UsageHeader(order: $order).padding(.trailing, rows.width > 0 ? max(0, width - rows.width) : 0)
             // Both levels can be open at once. Keep the header and footer within reach on a laptop.
-            ScrollView(.vertical) {
-                VStack(spacing: 5) {
-                    ForEach(shown) { group in
-                        if group.parts.isEmpty {
-                            UsageRow(name: group.name, cores: group.cores, graphics: group.graphics, memory: group.memory, total: memory)
-                        } else {
-                            Button { showsSessions.toggle() } label: {
-                                UsageRow(name: group.name, cores: group.cores, graphics: group.graphics, memory: group.memory, total: memory, open: showsSessions)
+            ScrollViewReader { reader in
+                ScrollView(.vertical) {
+                    VStack(spacing: 5) {
+                        ForEach(shown) { group in
+                            if group.parts.isEmpty {
+                                UsageRow(name: group.name, cores: group.cores, graphics: group.graphics, memory: group.memory, total: memory)
+                            } else {
+                                Button { showsSessions.toggle() } label: {
+                                    UsageRow(name: group.name, cores: group.cores, graphics: group.graphics, memory: group.memory, total: memory, open: showsSessions)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityValue(showsSessions ? "已展開" : "已收合")
+                                .accessibilityHint(showsSessions ? "收起各個 session" : "列出各個 session")
+                                if showsSessions { SessionRows(sessions: group.parts, order: order, memory: memory, opensRest: $opensSessionRest) }
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityHint(showsSessions ? "收起各個 session" : "列出各個 session")
-                            if showsSessions { SessionRows(sessions: group.parts, order: order, memory: memory) }
                         }
+                        if !rest.isEmpty { RestRow(name: "其他 \(rest.count) 項", rest: rest, order: order, memory: memory, place: .list, expanded: $opensRest) }
                     }
-                    if !rest.isEmpty { RestRow(name: "其他 \(rest.count) 項", rest: rest, order: order, memory: memory) }
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { rows = $0 }
                 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowsHeight = $0 }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: min(rows.height, Self.tallest))
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+                .onChange(of: opensRest) { if opensRest { show(.list, reader) } }
+                .onChange(of: opensSessionRest) { if opensSessionRest { show(.sessions, reader) } }
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(height: min(rowsHeight, 330))
         }
     }
+
+    /// What was just opened can be below the edge. After the layout, as the rows are not there before it.
+    private func show(_ place: RestPlace, _ reader: ScrollViewProxy) {
+        Task { reader.scrollTo(place) }
+    }
 }
+
+/// Where a row for all the others is, to scroll to what it opened.
+private enum RestPlace { case list, sessions }
 
 /// A number and its bar are one group: they are close to each other, and far from the next group. The bar comes after the
 /// number, as the numbers end at one line, and so the distance is the same for short and long ones.
@@ -211,11 +232,12 @@ private struct SessionRows: View {
     let sessions: [Usage]
     let order: Order
     let memory: Double
+    @Binding var opensRest: Bool
 
     var body: some View {
         let (shown, rest) = ranked(sessions, by: order, cores: Double(Machine.cores), memory: memory, limit: 6)
         ForEach(shown) { UsageRow(name: $0.name, cores: $0.cores, graphics: $0.graphics, memory: $0.memory, total: memory, indent: 16).foregroundStyle(.secondary) }
-        if !rest.isEmpty { RestRow(name: "其他 \(rest.count) 個資料夾", rest: rest, order: order, memory: memory, indent: 16) }
+        if !rest.isEmpty { RestRow(name: "其他 \(rest.count) 個資料夾", rest: rest, order: order, memory: memory, indent: 16, place: .sessions, expanded: $opensRest) }
     }
 }
 
@@ -225,7 +247,8 @@ private struct RestRow: View {
     let order: Order
     let memory: Double
     var indent: CGFloat = 0
-    @State private var expanded = false
+    let place: RestPlace
+    @Binding var expanded: Bool
 
     var body: some View {
         Button { expanded.toggle() } label: {
@@ -234,20 +257,24 @@ private struct RestRow: View {
                 .foregroundStyle(.secondary)
         }
         .buttonStyle(.plain)
-        .help(name)
+        .help(expanded ? "收起明細" : "依目前排序列出用量前五項")
+        .accessibilityValue(expanded ? "已展開" : "已收合")
         .accessibilityHint(expanded ? "收起明細" : "依目前排序列出用量前五項")
         if expanded {
             let details = ranked(rest, by: order, cores: Double(Machine.cores), memory: memory, limit: 5, includingSmall: true)
-            ForEach(details.shown) { one in
-                UsageRow(name: one.name, cores: one.cores, graphics: one.graphics, memory: one.memory,
-                         total: memory, indent: indent + 16)
-                    .help(one.name)
+            VStack(spacing: 5) {
+                ForEach(details.shown) { one in
+                    UsageRow(name: one.name, cores: one.cores, graphics: one.graphics, memory: one.memory, total: memory, indent: indent + 16)
+                        .help(one.name)
+                }
+                if !details.rest.isEmpty {
+                    Text("另有 \(details.rest.count) 項未列出")
+                        .font(.caption)
+                        .padding(.leading, indent + 16).frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
-            if !details.rest.isEmpty {
-                Text("另有 \(details.rest.count) 項未列出")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .padding(.leading, indent + 16).frame(maxWidth: .infinity, alignment: .leading)
-            }
+            .foregroundStyle(.secondary)
+            .id(place)
         }
     }
 }
@@ -265,7 +292,7 @@ private struct UsageRow: View {
     var body: some View {
         HStack(spacing: Column.between) {
             HStack(spacing: Column.inside) {
-                if let open { Image(systemName: "chevron.right").rotationEffect(.degrees(open ? 90 : 0)).font(.caption).foregroundStyle(.secondary) }
+                if let open { Image(systemName: "chevron.right").rotationEffect(.degrees(open ? 90 : 0)).font(.caption).foregroundStyle(.secondary).accessibilityHidden(true) }
                 Text(name).lineLimit(1).truncationMode(.middle)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
