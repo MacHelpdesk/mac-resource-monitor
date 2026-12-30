@@ -98,7 +98,7 @@ public struct Residents: Sendable {
         }
         func memory(_ ids: [Int32]) -> Double { ids.compactMap { byID[$0] }.flatMap { tree($0, children) }.reduce(0) { $0 + ($1.memory ?? 0) } }
 
-        var byName: [String: Server] = [:], held: Set<Copy> = []
+        var byName: [String: Server] = [:], held: [Copy: [Int32]] = [:]
         var twice: [String: (name: String, sessions: Set<Int32>, ids: [Int32])] = [:]
         for session in programs where session.isClaudeCode {
             var copies: [Copy: [(id: Int32, age: Double)]] = [:], keeps = false
@@ -117,7 +117,7 @@ public struct Residents: Sendable {
                 byName[name] = server
                 if let line {
                     let identity = copy(path, line)
-                    held.insert(identity)
+                    held[identity, default: []].append(program.id)
                     copies[identity, default: []].append((program.id, age))
                 }
             }
@@ -139,9 +139,10 @@ public struct Residents: Sendable {
         servers = byName.values.sorted { ($1.cores, $1.memory, $0.name) < ($0.cores, $0.memory, $1.name) }
 
         // A service of the user has no parent either. So it must be what a session has as a server right now.
-        var left: [String: (name: String, ids: [Int32])] = [:]
+        var left: [String: (name: String, ids: [Int32])] = [:], witnesses: Set<Int32> = []
         for program in held.isEmpty ? [] : children[1] ?? [] where !program.isClaudeCode && (program.age ?? 0) >= Self.settled {
-            guard let (inner, line) = real(program), let line, held.contains(copy(inner.path, line)) else { continue }
+            guard let (inner, line) = real(program), let line, let matches = held[copy(inner.path, line)] else { continue }
+            witnesses.formUnion(matches)
             let path = inner.path
             left["left " + mark(path, line), default: (serverName(path, line), [])].ids.append(program.id)
         }
@@ -149,7 +150,8 @@ public struct Residents: Sendable {
             .sorted { ($0.name, $0.key) < ($1.name, $1.key) }
             + left.map { Finding(kind: .left, name: $1.name, ids: $1.ids.sorted(), memory: memory($1.ids), key: $0) }
             .sorted { ($0.name, $0.key) < ($1.name, $1.key) }
-        for id in findings.flatMap(\.ids) {
+        // A matching orphan also depends on the continued presence of the session's live copy.
+        for id in witnesses.union(findings.flatMap(\.ids)) {
             guard let root = byID[id] else { continue }
             watched[id] = (root.parent, root.started)
             if root.parent > 1, let owner = byID[root.parent] {

@@ -31,7 +31,6 @@ extension Program {
     func canPrecede(_ child: Program) -> Bool { child.started == 0 || started <= child.started }
     func sameStart(as other: Program) -> Bool { started == 0 || other.started == 0 || started == other.started }
 
-
     var isClaudeCode: Bool { path.contains("/claude/versions/") || path.hasSuffix("/claude") }
 }
 

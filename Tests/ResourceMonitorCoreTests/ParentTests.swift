@@ -34,9 +34,14 @@ import Testing
     }
 
     @Test func `A new process with the same number starts its own CPU account`() {
-        let old = Program(id: 10, parent: 1, path: "/opt/old", used: 8, ended: 3, started: 100)
+        let old = Program(id: 10, parent: 9, path: "/opt/old", used: 8, ended: 3, started: 100)
         let new = Program(id: 10, parent: 1, path: "/opt/new", used: 2, ended: 1, started: 200)
-        #expect(gains([old], [new])[10] == 3)
+        let parent = Program(id: 9, parent: 1, path: "/opt/shell", used: 0, started: 50)
+        var later = parent
+        later.ended = 13
+        let result = gains([parent, old], [later, new])
+        #expect(result[10] == 3)
+        #expect(result[9] == 2)
     }
 
     @Test func `A later session cannot own an earlier server and a later server cannot own an earlier worker`() throws {

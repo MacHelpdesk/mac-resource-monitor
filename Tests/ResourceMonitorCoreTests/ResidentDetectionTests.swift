@@ -59,6 +59,8 @@ import Testing
         let result = Residents(list) { _ in ["node", "/opt/webhooks/server.js", "--output", "hooks/log"] }
         #expect(result.findings.map(\.kind) == [.left])
         #expect(result.findings.first?.ids == [12])
+        #expect(result.needsRefresh([session, list[2]]))
+        #expect(!result.needsRefresh(list))
     }
 
     @Test func `Discard cached evidence when a copy exits, moves or changes owners`() {
