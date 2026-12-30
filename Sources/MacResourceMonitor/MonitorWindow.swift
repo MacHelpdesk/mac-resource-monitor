@@ -117,24 +117,33 @@ private struct UsageSection: View {
     let memory: Double
     @AppStorage("order") private var order = Order.mixed
     @State private var showsSessions = false
+    @State private var rowsHeight: CGFloat = 180
 
     var body: some View {
         let (shown, rest) = ranked(usages, by: order, cores: Double(Machine.cores), memory: memory, limit: 8)
         VStack(spacing: 5) {
             UsageHeader(order: $order)
-            ForEach(shown) { group in
-                if group.parts.isEmpty {
-                    UsageRow(name: group.name, cores: group.cores, graphics: group.graphics, memory: group.memory, total: memory)
-                } else {
-                    Button { showsSessions.toggle() } label: {
-                        UsageRow(name: group.name, cores: group.cores, graphics: group.graphics, memory: group.memory, total: memory, open: showsSessions)
+            // Both levels can be open at once. Keep the header and footer within reach on a laptop.
+            ScrollView(.vertical) {
+                VStack(spacing: 5) {
+                    ForEach(shown) { group in
+                        if group.parts.isEmpty {
+                            UsageRow(name: group.name, cores: group.cores, graphics: group.graphics, memory: group.memory, total: memory)
+                        } else {
+                            Button { showsSessions.toggle() } label: {
+                                UsageRow(name: group.name, cores: group.cores, graphics: group.graphics, memory: group.memory, total: memory, open: showsSessions)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint(showsSessions ? "收起各個 session" : "列出各個 session")
+                            if showsSessions { SessionRows(sessions: group.parts, order: order, memory: memory) }
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityHint(showsSessions ? "收起各個 session" : "列出各個 session")
-                    if showsSessions { SessionRows(sessions: group.parts, order: order, memory: memory) }
+                    if !rest.isEmpty { RestRow(name: "其他 \(rest.count) 項", rest: rest, order: order, memory: memory) }
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowsHeight = $0 }
             }
-            if !rest.isEmpty { RestRow(name: "其他 \(rest.count) 項", rest: rest, order: order, memory: memory) }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: min(rowsHeight, 330))
         }
     }
 }
@@ -225,6 +234,7 @@ private struct RestRow: View {
                 .foregroundStyle(.secondary)
         }
         .buttonStyle(.plain)
+        .help(name)
         .accessibilityHint(expanded ? "收起明細" : "依目前排序列出用量前五項")
         if expanded {
             let details = ranked(rest, by: order, cores: Double(Machine.cores), memory: memory, limit: 5, includingSmall: true)

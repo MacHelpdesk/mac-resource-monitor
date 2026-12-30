@@ -53,4 +53,13 @@ import Testing
         let more = ranked(list.rest, by: .graphics, cores: 10, memory: 100, limit: 5, includingSmall: true)
         #expect(more.shown.map(\.place) == ["/work/a/api", "/work/b/api"])
     }
+
+    @Test func `An idle GPU column breaks ties by activity and follows the next sample`() {
+        func first(_ ram: Double) -> String? {
+            let list = [app("Browser", ram: ram), app("Editor", cpu: 2)]
+            return ranked(list, by: .graphics, cores: 10, memory: 100, limit: 1, includingSmall: true).shown.first?.name
+        }
+        #expect(first(10) == "Editor")
+        #expect(first(30) == "Browser")
+    }
 }
