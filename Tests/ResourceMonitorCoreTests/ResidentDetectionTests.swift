@@ -76,4 +76,25 @@ import Testing
         other.parent = 1
         #expect(result.needsRefresh([session, one, other]))
     }
+
+    @Test func `A copy whose session was replaced under the same number is looked for again`() {
+        let list = [session, copy(11, age: 700), copy(12, age: 707)]
+        let result = Residents(list) { _ in ["node", "server.js"] }
+        #expect(result.findings.count == 1)
+        var other = session
+        other.started += 1
+        #expect(result.needsRefresh([other, list[1], list[2]]))
+    }
+
+    @Test func `A script that starts its server with a shell command is still a server`() {
+        let programs = [session, copy(11, age: 800, path: "/bin/bash"), copy(12, age: 801, path: "/bin/bash"),
+                        copy(13, age: 799, parent: 11, path: "/bin/sh"), copy(14, age: 800, parent: 12, path: "/bin/sh")]
+        let result = Residents(programs) { $0 < 13 ? ["bash", "run.sh"] : ["sh", "-c", "serve"] }
+        #expect(result.findings.first?.ids == [11, 12])
+    }
+
+    @Test func `A program that lies in a folder of hooks is excluded`() {
+        let programs = [session, copy(11, age: 700, path: "/opt/plugin/hooks/wait"), copy(12, age: 707, path: "/opt/plugin/hooks/wait")]
+        #expect(Residents(programs) { _ in ["wait"] }.findings.isEmpty)
+    }
 }

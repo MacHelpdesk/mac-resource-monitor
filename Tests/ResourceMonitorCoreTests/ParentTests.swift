@@ -92,4 +92,10 @@ import Testing
         #expect(sample(200, previous: 0) == 0.75)
         #expect(sample(200, previous: 200) == 0.75)
     }
+
+    @Test func `A program that was not there before keeps its GPU sample`() {
+        let new = Program(id: 10, parent: 1, path: "/opt/viewer", used: 0, started: 100)
+        let all = usages([], [new], seconds: 2, busy: 0, graphics: [10: 0.5]) { _ in nil }
+        #expect(all.first { $0.name == "viewer" }?.graphics == 0.5)
+    }
 }
