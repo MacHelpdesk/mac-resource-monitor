@@ -48,7 +48,7 @@ public struct Origins {
         // `launchd` starts the pages of a browser and the helpers of apps, so that nothing above them names the app.
         guard let other = program.responsible.flatMap({ byID[$0] }),
               // Numbers are used again. One that started later than the helper has only taken the number over.
-              program.started == 0 || other.started <= program.started else { return Origin(kind: .system, name: "系統") }
+              other.canPrecede(program) else { return Origin(kind: .system, name: "系統") }
         return found(from: other) ?? Origin(kind: .system, name: "系統")
     }
 

@@ -149,3 +149,19 @@ The window SHALL keep the full count and totals of groups outside the main list 
 - **WHEN** 357 groups fall below the thresholds and the user expands Other in RAM order
 - **THEN** the five largest RAM users in that set appear first and 352 remain unlisted
 - **AND** changing the order or receiving a sample recomputes the breakdown without adding any of those groups to the total a second time
+
+---
+### Requirement: A parent must not be younger than its child
+
+Every upward and downward walk SHALL ignore an edge if both start times are known and the parent started later. Equal or missing times SHALL preserve the edge. CPU counters SHALL start anew when a process number changes owners between readings.
+
+#### Scenario: an intermediate parent has a reused number
+
+- **WHEN** a tool started at tick 400, its shell at 200 and the app now holding the shell's parent number at 300
+- **THEN** neither the tool nor a helper working for the shell counts to that app
+
+#### Scenario: protection cannot cross a reused number
+
+- **WHEN** workers precede their apparent parent
+- **THEN** they do not form a job under it or inherit its exemption
+- **AND** they contribute no work to that parent's leftover or resident totals

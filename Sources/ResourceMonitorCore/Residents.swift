@@ -31,7 +31,8 @@ public struct Residents: Sendable {
 
         /// With what the copies use now. That changes all the time, while who runs twice is looked for once a minute.
         public func measured(_ programs: [Program], before: [Program], seconds: Double) -> Finding {
-            let byID = Dictionary(programs.map { ($0.id, $0) }) { first, _ in first }, children = Dictionary(grouping: programs, by: \.parent)
+            let byID = Dictionary(programs.map { ($0.id, $0) }) { first, _ in first }
+            let children = childrenByParent(programs, in: byID)
             let all = ids.compactMap { byID[$0] }.flatMap { tree($0, children) }, used = seconds > 0 ? gains(before, programs) : [:]
             var new = self
             new.memory = all.reduce(0) { $0 + ($1.memory ?? 0) }
@@ -63,7 +64,7 @@ public struct Residents: Sendable {
         }
         let byID = Dictionary(programs.map { ($0.id, $0) }) { first, _ in first }
         let used = seconds > 0 ? gains(before, programs) : [:]
-        let children = Dictionary(grouping: programs, by: \.parent)
+        let children = childrenByParent(programs, in: byID)
 
         /// What a shell script or a package runner started in its place, when that is one program. Launchers can be nested.
         func real(_ program: Program) -> (program: Program, line: [String]?) {
