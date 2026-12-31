@@ -118,8 +118,9 @@ private struct UsageSection: View {
     @AppStorage("order") private var order = Order.mixed
     @State private var showsSessions = false
     // Kept here and not in the rows: a row that is gone for one measurement would forget that it was open.
-    @State private var opensRest = false
-    @State private var opensSessionRest = false
+    // How many are listed below the row for all the others. With 0 it is closed.
+    @State private var listsRest = 0
+    @State private var listsSessionRest = 0
     @State private var rows = CGSize(width: 0, height: 180)
     @State private var width: CGFloat = 0
     /// 17 rows: both lists with everything closed fit without scrolling.
@@ -144,18 +145,18 @@ private struct UsageSection: View {
                                 .buttonStyle(.plain)
                                 .accessibilityValue(showsSessions ? "已展開" : "已收合")
                                 .accessibilityHint(showsSessions ? "收起各個 session" : "列出各個 session")
-                                if showsSessions { SessionRows(sessions: group.parts, order: order, memory: memory, opensRest: $opensSessionRest) }
+                                if showsSessions { SessionRows(sessions: group.parts, order: order, memory: memory, listsRest: $listsSessionRest) }
                             }
                         }
-                        if !rest.isEmpty { RestRow(name: "其他 \(rest.count) 項", rest: rest, order: order, memory: memory, place: .list, expanded: $opensRest) }
+                        if !rest.isEmpty { RestRow(name: "其他 \(rest.count) 項", rest: rest, order: order, memory: memory, place: .list, listed: $listsRest) }
                     }
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { rows = $0 }
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .frame(height: min(rows.height, Self.tallest))
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-                .onChange(of: opensRest) { if opensRest { show(.list, reader) } }
-                .onChange(of: opensSessionRest) { if opensSessionRest { show(.sessions, reader) } }
+                .onChange(of: listsRest) { if listsRest > 0 { show(.list, reader) } }
+                .onChange(of: listsSessionRest) { if listsSessionRest > 0 { show(.sessions, reader) } }
             }
         }
     }
@@ -166,7 +167,7 @@ private struct UsageSection: View {
     }
 }
 
-/// Where a row for all the others is, to scroll to what it opened.
+/// The end of what a row for all the others opened, to scroll there.
 private enum RestPlace { case list, sessions }
 
 /// A number and its bar are one group: they are close to each other, and far from the next group. The bar comes after the
@@ -232,12 +233,12 @@ private struct SessionRows: View {
     let sessions: [Usage]
     let order: Order
     let memory: Double
-    @Binding var opensRest: Bool
+    @Binding var listsRest: Int
 
     var body: some View {
         let (shown, rest) = ranked(sessions, by: order, cores: Double(Machine.cores), memory: memory, limit: 6)
         ForEach(shown) { UsageRow(name: $0.name, cores: $0.cores, graphics: $0.graphics, memory: $0.memory, total: memory, indent: 16).foregroundStyle(.secondary) }
-        if !rest.isEmpty { RestRow(name: "其他 \(rest.count) 個資料夾", rest: rest, order: order, memory: memory, indent: 16, place: .sessions, expanded: $opensRest) }
+        if !rest.isEmpty { RestRow(name: "其他 \(rest.count) 個資料夾", rest: rest, order: order, memory: memory, indent: 16, place: .sessions, listed: $listsRest) }
     }
 }
 
@@ -248,33 +249,52 @@ private struct RestRow: View {
     let memory: Double
     var indent: CGFloat = 0
     let place: RestPlace
-    @Binding var expanded: Bool
+    @Binding var listed: Int
+    /// How many are listed at first, and how many more with each click.
+    private static let page = 10
 
     var body: some View {
-        Button { expanded.toggle() } label: {
+        let expanded = listed > 0
+        Button { listed = expanded ? 0 : Self.page } label: {
             UsageRow(name: name, cores: rest.reduce(0) { $0 + $1.cores }, graphics: rest.reduce(0) { $0 + $1.graphics },
                      memory: rest.reduce(0) { $0 + $1.memory }, total: memory, open: expanded, indent: indent)
                 .foregroundStyle(.secondary)
         }
         .buttonStyle(.plain)
-        .help(expanded ? "收起明細" : "依目前排序列出用量前五項")
+        .help(expanded ? "收起明細" : "依目前排序列出用量前 \(Self.page) 項")
         .accessibilityValue(expanded ? "已展開" : "已收合")
-        .accessibilityHint(expanded ? "收起明細" : "依目前排序列出用量前五項")
+        .accessibilityHint(expanded ? "收起明細" : "依目前排序列出用量前 \(Self.page) 項")
         if expanded {
-            let details = ranked(rest, by: order, cores: Double(Machine.cores), memory: memory, limit: 5, includingSmall: true)
+            let details = ranked(rest, by: order, cores: Double(Machine.cores), memory: memory, limit: listed, includingSmall: true)
             VStack(spacing: 5) {
                 ForEach(details.shown) { one in
                     UsageRow(name: one.name, cores: one.cores, graphics: one.graphics, memory: one.memory, total: memory, indent: indent + 16)
                         .help(one.name)
                 }
                 if !details.rest.isEmpty {
-                    Text("另有 \(details.rest.count) 項未列出")
-                        .font(.caption)
+                    Button { listed += Self.page } label: {
+                        HStack(spacing: Column.inside) {
+                            Text("再列 \(min(Self.page, details.rest.count)) 項").foregroundStyle(Color.primary)
+                            Text("還有 \(details.rest.count) 項，共 \(amount(details.rest))")
+                        }
+                        .font(.callout)
                         .padding(.leading, indent + 16).frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
                 }
+                Color.clear.frame(height: 0).id(place)
             }
             .foregroundStyle(.secondary)
-            .id(place)
+        }
+    }
+
+    /// Of what the list is sorted by. The mixed order tells the RAM, which is what small programs add up to.
+    private func amount(_ usages: [Usage]) -> String {
+        switch order {
+        case .cores: Words.smallCores(usages.reduce(0) { $0 + $1.cores })
+        case .graphics: "GPU " + Words.percent(usages.reduce(0) { $0 + $1.graphics })
+        case .mixed, .memory: Words.size(usages.reduce(0) { $0 + $1.memory })
         }
     }
 }
