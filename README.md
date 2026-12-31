@@ -57,7 +57,7 @@ swift test
 scripts/build-app.sh          # 產生 .build/MacResourceMonitor.app
 ```
 
-在終端機看一次：`.build/debug/MacResourceMonitor --print`
+在終端機看一次：`.build/debug/MacResourceMonitor --print`。第一行的「登入時啟動」說的是這個執行檔，不是已安裝的那一份。
 
 判斷的條件與理由寫在 [`docs/design.md`](docs/design.md)。用量紀錄只留在你的 Mac：`~/.config/mac-resource-monitor/`。這個 repo 只放工具。
 
