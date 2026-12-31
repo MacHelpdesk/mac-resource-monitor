@@ -4,8 +4,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 name=$(plutil -extract CFBundleName raw Resources/Info.plist)
 executable=$(plutil -extract CFBundleExecutable raw Resources/Info.plist)
-swift build --configuration release
-binary="$(swift build --configuration release --show-bin-path)/$executable"
+# 固定用 Xcode 的 Swift，不用 PATH 或 TOOLCHAINS 選的那一個：裝在家目錄的 Swift 會把自己的路徑寫進執行檔。
+unset TOOLCHAINS
+xcrun swift build --configuration release
+binary="$(xcrun swift build --configuration release --show-bin-path)/$executable"
 work=$(mktemp -d "$PWD/.build/bundle.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 

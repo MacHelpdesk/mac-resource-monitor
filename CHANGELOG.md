@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 裝了 swiftly 或其他 Swift 時，`scripts/build-app.sh` 固定用 Xcode 的 Swift，不再停在「封裝檔含本機路徑」（#27）。
+
 ## [0.2.8] - 2026-12-31
 
 ### Fixed
