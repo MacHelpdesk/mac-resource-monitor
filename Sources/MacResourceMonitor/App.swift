@@ -11,14 +11,7 @@ enum Main {
     }
 
     private static func printOnce() {
-        let login = switch SMAppService.mainApp.status {
-        case .enabled: "開"
-        case .notRegistered: "關"
-        case .requiresApproval: "在系統設定裡被關掉"
-        case .notFound: "系統找不到這個 App"
-        @unknown default: "不明"
-        }
-        print("登入時啟動：\(login)")
+        print("登入時啟動：\(loginWords(SMAppService.mainApp.status))")
         guard let first = Machine.counters() else { return print("讀不到這台 Mac 的 CPU 用量。") }
         let before = Machine.programs(), graphicsBefore = Machine.graphics(), start = Date()
         Thread.sleep(forTimeInterval: 2)
