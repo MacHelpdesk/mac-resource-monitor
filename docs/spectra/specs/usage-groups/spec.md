@@ -142,12 +142,13 @@ The terminal SHALL list every group using at least 0.05 CPU cores, 1% of the GPU
 ---
 ### Requirement: Other has a breakdown
 
-The window SHALL keep the full count and totals of groups outside the main list or session list. Each Other row SHALL independently disclose up to five of its own members using the current order and unthresholded shares. The count of unlisted members SHALL remain visible when positive.
+The window SHALL keep the full count and totals of groups outside the main list or session list. Each Other row SHALL independently disclose its own members in pages of ten, using the current order and unthresholded shares. While members are unlisted, a control below them SHALL tell their count and their total in the current order (RAM in the mixed order) and SHALL list ten more. Closing the row SHALL start again at ten.
 
 #### Scenario: expanding other
 
 - **WHEN** 357 groups fall below the thresholds and the user expands Other in RAM order
-- **THEN** the five largest RAM users in that set appear first and 352 remain unlisted
+- **THEN** the ten largest RAM users in that set appear first and 347 remain unlisted
+- **AND** listing more shows the next ten below the same ten, until none is unlisted
 - **AND** changing the order or receiving a sample recomputes the breakdown without adding any of those groups to the total a second time
 
 ---

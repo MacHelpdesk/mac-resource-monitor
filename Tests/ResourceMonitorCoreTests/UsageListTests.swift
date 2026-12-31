@@ -26,9 +26,14 @@ import Testing
         let small = (1...354).map { app("Small \($0)", ram: 0.001) }
         let rest = small + [app("Zoom", ram: 0.49), app("Worker", cpu: 0.049), app("Film", gpu: 0.0099)]
         for (order, first) in [(Order.memory, "Zoom"), (.cores, "Worker"), (.graphics, "Film"), (.mixed, "Film")] {
-            let top = ranked(rest, by: order, cores: 10, memory: 100, limit: 5, includingSmall: true)
+            let top = ranked(rest, by: order, cores: 10, memory: 100, limit: 10, includingSmall: true)
             #expect(top.shown.first?.name == first)
-            #expect(top.shown.count == 5 && top.rest.count == 352)
+            #expect(top.shown.count == 10 && top.rest.count == 347)
+            // Ten more go below the same ten, and nothing is lost at the end.
+            let more = ranked(rest, by: order, cores: 10, memory: 100, limit: 20, includingSmall: true)
+            #expect(Array(more.shown.prefix(10)) == top.shown && Array(more.shown.dropFirst(10)) == Array(top.rest.prefix(10)))
+            let all = ranked(rest, by: order, cores: 10, memory: 100, limit: 360, includingSmall: true)
+            #expect(all.shown == top.shown + top.rest && all.rest.isEmpty)
         }
         let list = ranked(shown + rest, by: .mixed, cores: 10, memory: 100, limit: 8)
         #expect(Set(list.shown.map(\.id)) == Set(shown.map(\.id)))
