@@ -8,7 +8,7 @@
 
 ### Requirement: The app is built with the Swift of Xcode
 
-The script SHALL build the app with the Swift of the selected Xcode. Another `swift` that comes first in `PATH`, and a toolchain that `TOOLCHAINS` names, SHALL NOT be used.
+The script SHALL build the app with the Swift of the selected Xcode. Another `swift` that comes first in `PATH`, a toolchain that `TOOLCHAINS` names, and a compiler that `SWIFT_EXEC` or `SWIFT_EXEC_MANIFEST` names SHALL NOT be used.
 
 #### Scenario: the app is built where another Swift comes first
 
@@ -17,16 +17,15 @@ The script SHALL build the app with the Swift of the selected Xcode. Another `sw
 
 ##### Example: a Swift in the home folder
 
-- **GIVEN** a `swift` that is not the one of Xcode comes first in `PATH`, and `TOOLCHAINS` names a toolchain
+- **GIVEN** a `swift` that is not the one of Xcode comes first in `PATH`, and `TOOLCHAINS`, `SWIFT_EXEC` and `SWIFT_EXEC_MANIFEST` name another one
 - **WHEN** the script runs
-- **THEN** the build is called as `xcrun swift build` without `TOOLCHAINS`, and the first `swift` is not called
+- **THEN** the build is called as `xcrun swift build` without these three variables, and the first `swift` is not called
 
 
 <!-- @trace
-source: idd-27-build-with-xcode-swift
+source: idd-27-fix1
 updated: 2026-12-31
 code:
-  - CHANGELOG.md
   - Tests/ResourceMonitorCoreTests/BuildScriptTests.swift
   - scripts/build-app.sh
 -->
@@ -34,24 +33,24 @@ code:
 ---
 ### Requirement: A bundle with a home path is not signed
 
-The script SHALL look for paths of a home folder in every file of the bundle before it signs the app. When it finds one, it SHALL stop with an error, and SHALL NOT sign the app.
+The script SHALL look for paths below `/Users` in every file of the bundle before it signs the app. When it finds one, it SHALL stop with an error, and SHALL NOT sign the app.
 
 #### Scenario: the bundle is checked before it is signed
 
-- **WHEN** a file of the bundle holds the path of a home folder
+- **WHEN** a file of the bundle holds a path below `/Users`
 - **THEN** the script stops and the app is not signed
 
-##### Example: a program with a home path
+##### Example: a home path in one file
 
-- **GIVEN** the build left a program that holds a path below `/Users`
-- **WHEN** the script runs
-- **THEN** it ends with an error and says "封裝檔含本機路徑，停止簽章。", and nothing is signed
+| File that holds a path below `/Users` | Result |
+| --- | --- |
+| the program | an error that says "封裝檔含本機路徑，停止簽章。", and nothing is signed |
+| the compiled icons | an error that says "封裝檔含本機路徑，停止簽章。", and nothing is signed |
 
 <!-- @trace
-source: idd-27-build-with-xcode-swift
+source: idd-27-fix1
 updated: 2026-12-31
 code:
-  - CHANGELOG.md
   - Tests/ResourceMonitorCoreTests/BuildScriptTests.swift
   - scripts/build-app.sh
 -->
